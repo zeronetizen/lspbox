@@ -6,17 +6,24 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileWriter;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-import dalvik.system.DexClassLoader;
+import dalvik.system.InMemoryDexClassLoader;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedHelpers;
@@ -202,56 +209,51 @@ public class Loader implements IXposedHookLoadPackage {
                 log("W", "no entry class in " + apk.getName());
                 return;
             }
-            // Android 14+ refuses to load dex from writable storage
-            // (e.g. /sdcard), surfacing as ClassNotFoundException.
-            // Copy the module into the target app's private data dir
-            // and mark it read-only before loading.
-            File local = copyModuleLocal(apk, lpparam);
-            File optDir = new File(lpparam.appInfo.dataDir, "lspbox-opt");
-            loadModuleFrom(local, entry, optDir, lpparam);
+            loadModuleInMemory(apk, entry, lpparam);
         } catch (Throwable t) {
             log("E", "load module failed: " + apk.getName() + ": " + t);
             Log.e(TAG, "load module failed: " + apk.getName(), t);
         }
     }
 
-    private File copyModuleLocal(File apk,
-                                 XC_LoadPackage.LoadPackageParam lpparam)
-            throws Exception {
-        File dir = new File(lpparam.appInfo.dataDir, "lspbox-modules");
-        //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        String safe = apk.getName().replaceAll("[^A-Za-z0-9._-]", "_");
-        File local = new File(dir, safe);
-        File tmp = new File(dir, safe + ".tmp");
-        try (java.io.FileInputStream in = new java.io.FileInputStream(apk);
-             java.io.FileOutputStream out =
-                     new java.io.FileOutputStream(tmp)) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        }
-        if (local.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            local.setWritable(true);
-            //noinspection ResultOfMethodCallIgnored
-            local.delete();
-        }
-        if (!tmp.renameTo(local)) throw new Exception("copy rename failed");
-        //noinspection ResultOfMethodCallIgnored
-        local.setReadOnly();
-        log("I", "module copied to " + local.getAbsolutePath());
-        return local;
-    }
-
-    private void loadModuleFrom(File apk, String entry, File optDir,
-                                XC_LoadPackage.LoadPackageParam lpparam)
+    // The container virtualizes guest paths (/data/data/<pkg>, /sdcard)
+    // for Java file IO, but ART opens dex zip files natively, bypassing
+    // that virtualization: the guest path does not exist on the host, so
+    // DexClassLoader finds no classes. Read the dex bytes through Java IO
+    // (which is virtualized and works) and load them from memory instead.
+    // Limitation: modules with native libraries are not supported.
+    private void loadModuleInMemory(File apk, String entry,
+                                    XC_LoadPackage.LoadPackageParam lpparam)
             throws Throwable {
-        //noinspection ResultOfMethodCallIgnored
-        optDir.mkdirs();
-        DexClassLoader cl = new DexClassLoader(
-                apk.getAbsolutePath(), optDir.getAbsolutePath(), null,
-                lpparam.classLoader);
+        List<ByteBuffer> dexes = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(apk)) {
+            List<String> names = new ArrayList<>();
+            Enumeration<? extends ZipEntry> en = zip.entries();
+            while (en.hasMoreElements()) {
+                String name = en.nextElement().getName();
+                if (name.matches("classes[0-9]*\\.dex")) names.add(name);
+            }
+            Collections.sort(names);
+            for (String name : names) {
+                try (InputStream in = zip.getInputStream(zip.getEntry(name));
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    dexes.add(ByteBuffer.wrap(out.toByteArray()));
+                }
+            }
+        }
+        if (dexes.isEmpty()) {
+            log("W", "no dex in " + apk.getName());
+            return;
+        }
+        log("I", "module dex read: " + apk.getName()
+                + " dexes=" + dexes.size());
+        ClassLoader parent = new DelegatingParent(
+                lpparam.classLoader, Loader.class.getClassLoader());
+        InMemoryDexClassLoader cl = new InMemoryDexClassLoader(
+                dexes.toArray(new ByteBuffer[0]), parent);
         Class<?> cls = cl.loadClass(entry);
         Object instance = cls.newInstance();
         if (instance instanceof IXposedHookLoadPackage) {
@@ -261,6 +263,27 @@ public class Loader implements IXposedHookLoadPackage {
         } else {
             log("W", "entry class does not implement loader interface: "
                     + entry);
+        }
+    }
+
+    // Parent for module class loaders: target app classes resolve through
+    // the app class loader, framework/Xposed API classes through the
+    // loader that loaded this framework (so interface identity matches).
+    private static class DelegatingParent extends ClassLoader {
+        private final ClassLoader frameworkLoader;
+
+        DelegatingParent(ClassLoader appLoader, ClassLoader frameworkLoader) {
+            super(appLoader);
+            this.frameworkLoader = frameworkLoader;
+        }
+
+        @Override
+        protected Class<?> findClass(String name)
+                throws ClassNotFoundException {
+            if (frameworkLoader != null) {
+                return frameworkLoader.loadClass(name);
+            }
+            throw new ClassNotFoundException(name);
         }
     }
 
