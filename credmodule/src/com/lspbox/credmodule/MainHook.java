@@ -163,8 +163,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                     String requestName = params[1].getName()
                             .toLowerCase();
-                    boolean create = requestName.contains("create");
-                    boolean get = requestName.contains("get");
+                    String methodName = m.getName().toLowerCase();
+                    boolean create = requestName.contains("create")
+                            || methodName.contains("createcredential");
+                    boolean get = requestName.contains("get")
+                            || methodName.contains("getcredential");
                     log("candidate " + name + "." + m.getName()
                             + " request=" + params[1].getName());
                     if (!create && !get) continue;
