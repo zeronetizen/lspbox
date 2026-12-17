@@ -297,7 +297,8 @@ public class MainActivity extends Activity {
         setStatus("正在检查更新…");
         new Thread(() -> {
             try {
-                String latest = latestTag();
+                String tag = latestTag();
+                String latest = componentVersion(tag, body ? "body" : "manager");
                 String current = body ? bodyVersion() : currentVersion();
                 if (latest.isEmpty() || compareVersion(latest, current) <= 0) {
                     setStatus("已是最新版（当前 " + current
@@ -305,7 +306,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 String asset = body ? "lspbox-gbox.apk" : "lspbox-manager.apk";
-                String apkUrl = DOWNLOAD_BASE + "v" + latest + "/" + asset;
+                String apkUrl = DOWNLOAD_BASE + "v" + tag + "/" + asset;
                 setStatus("发现新版 " + latest + "，正在下载…");
                 File apk = downloadWithFallback(apkUrl, (body ? "lspbox-gbox-" : "lspbox-manager-") + latest + ".apk");
                 setStatus("下载完成，正在拉起安装…");
@@ -318,6 +319,20 @@ public class MainActivity extends Activity {
                 setStatus("检查更新失败：" + e.getMessage());
             }
         }).start();
+    }
+
+    private String componentVersion(String tag, String component) {
+        String[] prefixes = {"https://gh-proxy.com/", ""};
+        for (String prefix : prefixes) {
+            try {
+                String text = fetchText(prefix + DOWNLOAD_BASE + "v" + tag
+                        + "/versions.json");
+                String v = new JSONObject(text).optString(component, "");
+                if (!v.isEmpty()) return v;
+            } catch (Exception ignored) {
+            }
+        }
+        return tag;
     }
 
     private String latestTag() throws Exception {
