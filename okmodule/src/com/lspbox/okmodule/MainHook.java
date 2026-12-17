@@ -341,6 +341,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     keyList.append(existing.next());
                 }
                 log("matched " + matched + " body keys: " + keyList);
+                log("matched url: " + urlStr);
                 Iterator<String> keys = set.keys();
                 while (keys.hasNext()) {
                     String k = keys.next();
@@ -349,7 +350,13 @@ public class MainHook implements IXposedHookLoadPackage {
                 byte[] newRaw = json.toString()
                         .getBytes(StandardCharsets.UTF_8);
                 Object mediaType = mediaTypeOf(body);
+                log("body mediaType=" + mediaType
+                        + " rawLen=" + raw.length
+                        + " newLen=" + newRaw.length);
                 Object newBody = newBody(mediaType, newRaw, body);
+                log("newBody class="
+                        + (newBody == null ? "null"
+                                : newBody.getClass().getName()));
                 if (newBody == null) {
                     log("matched " + matched + " but cannot build body");
                     return request;
@@ -562,7 +569,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 return;
             }
             for (int i = 0; i + 1 < list.size(); i += 2) {
-                names.add(String.valueOf(list.get(i)));
+                names.add(list.get(i) + "=" + list.get(i + 1));
             }
             log("request headers: " + names);
             Iterator<String> keys = headerSet.keys();
