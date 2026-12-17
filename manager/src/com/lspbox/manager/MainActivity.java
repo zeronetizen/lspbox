@@ -645,28 +645,6 @@ public class MainActivity extends Activity {
     }
 
     private void install(File apk) {
-        // Try GBox's own installer activity (exported in LSPBox body).
-        try {
-            Uri uri = new Uri.Builder()
-                    .scheme("content")
-                    .authority(getPackageName() + ".files")
-                    .appendPath(apk.getName())
-                    .build();
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setComponent(new android.content.ComponentName(
-                    "com.gbox.android",
-                    "com.gbox.android.utils.installer.ApkInstallerActivity"));
-            intent.setDataAndType(uri,
-                    "application/vnd.android.package-archive");
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-            setStatus("已拉起本体安装器；若无反应，文件在 "
-                    + apk.getAbsolutePath());
-            return;
-        } catch (Exception e) {
-            setStatus("本体安装器拉起失败：" + e.getMessage() + "，改走会话安装…");
-        }
         new Thread(() -> {
             try {
                 android.content.pm.PackageInstaller installer =
