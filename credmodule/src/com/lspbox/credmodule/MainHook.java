@@ -158,7 +158,12 @@ public class MainHook implements IXposedHookLoadPackage {
                             hasCallback = true;
                         }
                     }
-                    if (!hasContext || !hasExecutor || !hasCallback) {
+                    String lowerMethod = m.getName().toLowerCase();
+                    boolean namedEntry = lowerMethod
+                            .contains("createcredential")
+                            || lowerMethod.contains("getcredential");
+                    if (!hasContext || !hasExecutor
+                            || (!hasCallback && !namedEntry)) {
                         continue;
                     }
                     String requestName = params[1].getName()
