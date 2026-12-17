@@ -25,9 +25,11 @@ javac --release 17 -encoding UTF-8 -cp "$PLAT" -d build/fw-classes $(find framew
   --ks-key-alias "$ALIAS" --key-pass pass:"$KEY_PASS" \
   --out build/lspbox-framework.apk build/framework-aligned.apk
 
+python3 scripts/patch-manifest.py "$BASE_APK" build/gbox-patched.apk \
+  com.gbox.android.utils.installer.ApkInstallerActivity
 java -jar "$LSPATCH_JAR" -f -m build/lspbox-framework.apk \
   -k "$KEYSTORE" "$KS_PASS" "$ALIAS" "$KEY_PASS" \
-  -o build/body "$BASE_APK"
+  -o build/body build/gbox-patched.apk
 mv build/body/*-lspatched.apk build/lspbox-gbox.apk
 "$BT/apksigner" verify build/lspbox-gbox.apk
 sha256sum build/lspbox-gbox.apk
