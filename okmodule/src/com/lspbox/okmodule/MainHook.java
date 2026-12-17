@@ -357,6 +357,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     return request;
                 }
                 log("rewrote request matching " + matched);
+                String phoneVal = json.optString("phone", "");
+                log("rewrote phone len=" + phoneVal.length()
+                        + " head=" + (phoneVal.length() >= 3
+                                ? phoneVal.substring(0, 3) : phoneVal)
+                        + " region=" + json.optString("region", ""));
                 return rebuilt;
             } catch (Throwable t) {
                 log("rewrite failed: " + t);
