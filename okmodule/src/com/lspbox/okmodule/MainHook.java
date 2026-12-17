@@ -8,7 +8,11 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileWriter;
 import java.io.InputStreamReader;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -34,7 +38,7 @@ public class MainHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         rules = readRules();
         if (rules == null || rules.length() == 0) {
-            Log.i(TAG, "no rules, idle in " + lpparam.packageName);
+            log("no rules, idle in " + lpparam.packageName);
             return;
         }
         try {
@@ -42,9 +46,24 @@ public class MainHook implements IXposedHookLoadPackage {
                     "okhttp3.OkHttpClient$Builder", lpparam.classLoader);
             XposedHelpers.findAndHookMethod(builderCls, "build",
                     new BuildHook(lpparam.classLoader, rules));
-            Log.i(TAG, "okhttp builder hooked in " + lpparam.packageName);
+            log("okhttp builder hooked in " + lpparam.packageName);
         } catch (Throwable t) {
-            Log.w(TAG, "no okhttp in " + lpparam.packageName + ": " + t);
+            log("no okhttp in " + lpparam.packageName + ": " + t);
+        }
+    }
+
+    static void log(String msg) {
+        Log.i(TAG, msg);
+        try {
+            File dir = new File("/sdcard/lspbox");
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            String ts = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date());
+            try (FileWriter w = new FileWriter(new File(dir, "log.txt"), true)) {
+                w.write(ts + " OK " + msg + "\n");
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -58,7 +77,7 @@ public class MainHook implements IXposedHookLoadPackage {
             while ((line = r.readLine()) != null) sb.append(line);
             return new JSONObject(sb.toString()).optJSONArray("rules");
         } catch (Throwable t) {
-            Log.w(TAG, "read rules failed: " + t);
+            log("read rules failed: " + t);
             return null;
         }
     }
@@ -84,7 +103,7 @@ public class MainHook implements IXposedHookLoadPackage {
                         "addInterceptor", interceptorCls);
                 add.invoke(param.thisObject, interceptor);
             } catch (Throwable t) {
-                Log.w(TAG, "add interceptor failed: " + t);
+                log("add interceptor failed: " + t);
             }
         }
     }
@@ -153,10 +172,10 @@ public class MainHook implements IXposedHookLoadPackage {
                         requestBodyCls).invoke(builder, httpMethod, newBody);
                 Object rebuilt = builder.getClass().getMethod("build")
                         .invoke(builder);
-                Log.i(TAG, "rewrote request " + urlStr);
+                log("rewrote request " + urlStr);
                 return rebuilt;
             } catch (Throwable t) {
-                Log.w(TAG, "rewrite failed, pass through: " + t);
+                log("rewrite failed, pass through: " + t);
                 return request;
             }
         }
