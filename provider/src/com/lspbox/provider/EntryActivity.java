@@ -49,7 +49,9 @@ public class EntryActivity extends Activity {
     private TextView status;
     private Button scanButton;
 
-    private final ScanCallback callback = new ScanCallback() {
+    private final ScanCallback callback = new ScanHandler();
+
+    private class ScanHandler extends ScanCallback {
         @Override
         public void onScanResult(int callbackType, ScanResult result) {
             resultCount++;
@@ -92,7 +94,7 @@ public class EntryActivity extends Activity {
                     + ". See shared log.");
             scanButton.setText("Start radio scan check");
         }
-    };
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
