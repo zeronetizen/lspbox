@@ -202,20 +202,46 @@ public class Loader implements IXposedHookLoadPackage {
                 log("W", "no entry class in " + apk.getName());
                 return;
             }
-            File optDir = new File(BASE_DIR, "opt");
-            try {
-                loadModuleFrom(apk, entry, optDir, lpparam);
-            } catch (Throwable first) {
-                log("W", "load module failed with sdcard opt dir: "
-                        + apk.getName() + ": " + first);
-                File dataOpt = new File(lpparam.appInfo.dataDir,
-                        "lspbox-opt");
-                loadModuleFrom(apk, entry, dataOpt, lpparam);
-            }
+            // Android 14+ refuses to load dex from writable storage
+            // (e.g. /sdcard), surfacing as ClassNotFoundException.
+            // Copy the module into the target app's private data dir
+            // and mark it read-only before loading.
+            File local = copyModuleLocal(apk, lpparam);
+            File optDir = new File(lpparam.appInfo.dataDir, "lspbox-opt");
+            loadModuleFrom(local, entry, optDir, lpparam);
         } catch (Throwable t) {
             log("E", "load module failed: " + apk.getName() + ": " + t);
             Log.e(TAG, "load module failed: " + apk.getName(), t);
         }
+    }
+
+    private File copyModuleLocal(File apk,
+                                 XC_LoadPackage.LoadPackageParam lpparam)
+            throws Exception {
+        File dir = new File(lpparam.appInfo.dataDir, "lspbox-modules");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        String safe = apk.getName().replaceAll("[^A-Za-z0-9._-]", "_");
+        File local = new File(dir, safe);
+        File tmp = new File(dir, safe + ".tmp");
+        try (java.io.FileInputStream in = new java.io.FileInputStream(apk);
+             java.io.FileOutputStream out =
+                     new java.io.FileOutputStream(tmp)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+        if (local.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            local.setWritable(true);
+            //noinspection ResultOfMethodCallIgnored
+            local.delete();
+        }
+        if (!tmp.renameTo(local)) throw new Exception("copy rename failed");
+        //noinspection ResultOfMethodCallIgnored
+        local.setReadOnly();
+        log("I", "module copied to " + local.getAbsolutePath());
+        return local;
     }
 
     private void loadModuleFrom(File apk, String entry, File optDir,
