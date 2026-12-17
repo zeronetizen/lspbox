@@ -198,6 +198,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     + addedCount.incrementAndGet() + ")");
         } catch (Throwable t) {
             log("add interceptor failed: " + t);
+            StackTraceElement[] st = t.getStackTrace();
+            for (int i = 0; i < Math.min(4, st.length); i++) {
+                log("  at " + st[i]);
+            }
+            log("  builder=" + builder.getClass().getName());
         }
     }
 
