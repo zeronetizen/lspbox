@@ -824,8 +824,10 @@ public class MainHook implements IXposedHookLoadPackage {
             if (json == null) return;
             param.setResult(coroutineSuspended(cl));
             final boolean fcreate = create;
-            Runnable confirm = () -> showConfirm(ctx, json,
-                    continuation, fcreate);
+            final Context fctx = ctx;
+            final Object fcontinuation = continuation;
+            Runnable confirm = () -> showConfirm(fctx, json,
+                    fcontinuation, fcreate);
             if (ctx instanceof Activity) {
                 new Handler(Looper.getMainLooper()).post(confirm);
             } else {
