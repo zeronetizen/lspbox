@@ -257,6 +257,26 @@ public class MainHook implements IXposedHookLoadPackage {
                         installed++;
                         continue;
                     }
+                    if (!java.lang.reflect.Modifier.isStatic(
+                            m.getModifiers())
+                            && m.getParameterTypes().length == 3
+                            && Context.class.isAssignableFrom(
+                                    m.getParameterTypes()[0])
+                            && (m.getParameterTypes()[2].getName()
+                                    .contains("Continuation")
+                                || findMethod(
+                                    m.getParameterTypes()[2],
+                                    "resumeWith", 1) != null)
+                            && m.getReturnType() == Object.class
+                            && requestLike(m.getParameterTypes()[1])) {
+                        log("entry candidate " + name + "."
+                                + m.getName() + " request="
+                                + m.getParameterTypes()[1].getName());
+                        XposedBridge.hookMethod(m,
+                                new EntryHandler(lp.classLoader));
+                        installed++;
+                        continue;
+                    }
                     String mn = m.getName();
                     if (!mn.equals("onCreateCredential")
                             && !mn.equals("onGetCredential")) {
@@ -771,9 +791,22 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param)
                 throws Throwable {
             Object[] args = param.args;
-            Context ctx = (Context) args[1];
-            Object request = args[2];
-            Object continuation = args[3];
+            Context ctx = null;
+            Object request = null;
+            Object continuation = null;
+            for (Object arg : args) {
+                if (arg instanceof Context) ctx = (Context) arg;
+                else if (arg != null && findMethod(arg.getClass(),
+                        "resumeWith", 1) != null) {
+                    continuation = arg;
+                } else if (arg != null) {
+                    request = arg;
+                }
+            }
+            if (ctx == null || request == null
+                    || continuation == null) {
+                return;
+            }
             boolean create = true;
             for (Class<?> c = request.getClass(); c != null;
                     c = c.getSuperclass()) {
