@@ -180,6 +180,7 @@ public class MainActivity extends Activity {
             e.scope = scope == null ? "" : String.valueOf(scope);
             out.add(e);
         }
+        applySavedConfig(out);
         File modDir = new File("/sdcard/lspbox/modules");
         File[] files = modDir.listFiles((d, n) -> n.endsWith(".apk"));
         if (files != null) {
@@ -206,7 +207,42 @@ public class MainActivity extends Activity {
                 out.add(e);
             }
         }
+        applySavedConfig(out);
         return out;
+    }
+
+    private void applySavedConfig(List<ModuleEntry> entries) {
+        try {
+            File f = new File("/sdcard/lspbox/config.json");
+            if (!f.isFile()) return;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            }
+            JSONArray arr = new JSONObject(sb.toString()).optJSONArray("modules");
+            if (arr == null) return;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject m = arr.optJSONObject(i);
+                if (m == null) continue;
+                for (ModuleEntry e : entries) {
+                    if (e.apkPath.equals(m.optString("file"))) {
+                        e.enabled = m.optBoolean("enabled", true);
+                        JSONArray scope = m.optJSONArray("scope");
+                        if (scope != null) {
+                            StringBuilder ss = new StringBuilder();
+                            for (int j = 0; j < scope.length(); j++) {
+                                if (ss.length() > 0) ss.append(",");
+                                ss.append(scope.optString(j));
+                            }
+                            e.scope = ss.toString();
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void showModules() {
