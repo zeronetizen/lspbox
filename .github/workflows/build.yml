@@ -135,6 +135,9 @@ jobs:
           bash scripts/build-apk.sh amodule/src amodule/AndroidManifest.xml amodule/assets \
             build/lspbox-amodule.apk build/signing.keystore \
             "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEY_PASS" framework/src/de
+          bash scripts/build-apk.sh okmodule/src okmodule/AndroidManifest.xml okmodule/assets \
+            build/lspbox-okmodule.apk build/signing.keystore \
+            "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEY_PASS" framework/src/de
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -146,4 +149,5 @@ jobs:
             build/lspbox-testmodule.apk
             build/lspbox-aapp.apk
             build/lspbox-amodule.apk
+            build/lspbox-okmodule.apk
             versions.json
