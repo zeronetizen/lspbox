@@ -208,11 +208,7 @@ public class MainActivity extends Activity {
                 ApplicationInfo ai = pi.applicationInfo;
                 if (ai.metaData == null
                         || !ai.metaData.getBoolean("xposedmodule", false)) continue;
-                boolean dup = false;
-                for (ModuleEntry e : out) {
-                    if (e.pkg.equals(pi.packageName)) dup = true;
-                }
-                if (dup) continue;
+                out.removeIf(e -> e.pkg.equals(pi.packageName));
                 ModuleEntry e = new ModuleEntry();
                 e.pkg = pi.packageName;
                 e.label = f.getName();
