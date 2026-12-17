@@ -606,11 +606,7 @@ public class MainActivity extends Activity {
     }
 
     private void setStatus(String text) {
-        runOnUiThread(() -> {
-            status.setText(text);
-            android.widget.Toast.makeText(this, text,
-                    android.widget.Toast.LENGTH_LONG).show();
-        });
+        runOnUiThread(() -> status.setText(text));
     }
 
     private void checkUpdate(boolean body) {
@@ -737,6 +733,10 @@ public class MainActivity extends Activity {
                 + "应用类组件直接安装到空间；本体走系统安装确认。");
         note.setPadding(0, 16, 0, 16);
         root.addView(note);
+        status = new TextView(this);
+        status.setTextSize(16);
+        status.setPadding(0, 8, 0, 8);
+        root.addView(status);
         for (String[] comp : COMPONENTS) {
             String installed = installedVersion(comp);
             String newest = latest.get(comp[0]);
