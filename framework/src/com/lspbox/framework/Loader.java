@@ -51,7 +51,7 @@ public class Loader implements IXposedHookLoadPackage {
     private static final File BODY_VERSION_FILE =
             new File(BASE_DIR, "body-version.txt");
     // Keep in sync with versions.json "body".
-    static final String BODY_VERSION = "0.16.0";
+    static final String BODY_VERSION = "0.17.0";
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -59,6 +59,7 @@ public class Loader implements IXposedHookLoadPackage {
                 + " process=" + lpparam.processName);
         if ("com.gbox.android".equals(lpparam.packageName)) {
             writeBodyVersion();
+            startInstallWatcher();
             hookDialogFilter(lpparam);
         }
         try {
@@ -110,6 +111,158 @@ public class Loader implements IXposedHookLoadPackage {
                 w.write(BODY_VERSION);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+
+    // Body self-update: the manager (inside the container) downloads the
+    // new body APK into the shared updates directory and drops an
+    // install-request file naming it. This code runs in the host body
+    // process, so it can hand the APK to the system installer, which
+    // shows the usual install confirmation on the host.
+    private static volatile boolean installWatcherStarted;
+
+    private void startInstallWatcher() {
+        if (installWatcherStarted) return;
+        installWatcherStarted = true;
+        Thread t = new Thread(new InstallWatcher(), "lspbox-install");
+        t.setDaemon(true);
+        t.start();
+        log("I", "install watcher started");
+    }
+
+    static class InstallWatcher implements Runnable {
+        @Override
+        public void run() {
+            File request = new File(BASE_DIR, "install-request.txt");
+            while (true) {
+                try {
+                    Thread.sleep(3000);
+                    if (!request.isFile()) continue;
+                    String name = readText(request).trim();
+                    // Consume first so a failure does not loop forever.
+                    //noinspection ResultOfMethodCallIgnored
+                    request.delete();
+                    if (name.isEmpty() || name.contains("/")
+                            || name.contains("\\")) {
+                        log("W", "bad install request: " + name);
+                        continue;
+                    }
+                    File apk = new File(new File(BASE_DIR, "updates"),
+                            name);
+                    if (!apk.isFile() || apk.length() == 0) {
+                        log("W", "install request apk missing: " + apk);
+                        continue;
+                    }
+                    log("I", "system install requested: " + name);
+                    systemInstall(apk);
+                } catch (Throwable e) {
+                    log("E", "install watcher failed: " + e);
+                }
+            }
+        }
+    }
+
+    private static String readText(File f) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+        }
+        return sb.toString();
+    }
+
+    private static android.content.Context hostContext() throws Exception {
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object app = at.getMethod("currentApplication").invoke(null);
+        return (android.content.Context) app;
+    }
+
+    private static void systemInstall(File apk) {
+        try {
+            android.content.Context ctx = hostContext();
+            if (ctx == null) {
+                log("E", "system install: no host context yet");
+                return;
+            }
+            registerInstallReceiver(ctx);
+            android.content.pm.PackageInstaller installer =
+                    ctx.getPackageManager().getPackageInstaller();
+            android.content.pm.PackageInstaller.SessionParams params =
+                    new android.content.pm.PackageInstaller.SessionParams(
+                            android.content.pm.PackageInstaller
+                                    .SessionParams.MODE_FULL_INSTALL);
+            int sessionId = installer.createSession(params);
+            android.content.pm.PackageInstaller.Session session =
+                    installer.openSession(sessionId);
+            try (java.io.OutputStream out = session.openWrite(
+                    "apk", 0, apk.length());
+                 FileInputStream in = new FileInputStream(apk)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            android.content.Intent intent = new android.content.Intent(
+                    "com.lspbox.INSTALL_STATUS");
+            intent.setPackage(ctx.getPackageName());
+            android.app.PendingIntent pending =
+                    android.app.PendingIntent.getBroadcast(ctx, sessionId,
+                            intent,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                                    | android.app.PendingIntent
+                                            .FLAG_MUTABLE);
+            session.commit(pending.getIntentSender());
+            session.close();
+            log("I", "system install session committed: " + apk.getName());
+        } catch (Throwable e) {
+            log("E", "system install failed: " + e);
+        }
+    }
+
+    private static volatile boolean installReceiverRegistered;
+
+    private static void registerInstallReceiver(
+            android.content.Context ctx) {
+        if (installReceiverRegistered) return;
+        installReceiverRegistered = true;
+        android.content.BroadcastReceiver receiver =
+                new android.content.BroadcastReceiver() {
+                    @Override
+                    public void onReceive(android.content.Context c,
+                                          android.content.Intent intent) {
+                        int status = intent.getIntExtra(
+                                android.content.pm.PackageInstaller
+                                        .EXTRA_STATUS, -999);
+                        log("I", "system install status=" + status);
+                        if (status == android.content.pm.PackageInstaller
+                                .STATUS_PENDING_USER_ACTION) {
+                            android.content.Intent confirm =
+                                    (android.content.Intent) intent
+                                            .getParcelableExtra(
+                                                    android.content.Intent
+                                                            .EXTRA_INTENT);
+                            if (confirm != null) {
+                                confirm.addFlags(android.content.Intent
+                                        .FLAG_ACTIVITY_NEW_TASK);
+                                c.startActivity(confirm);
+                            }
+                        }
+                    }
+                };
+        android.content.IntentFilter filter =
+                new android.content.IntentFilter(
+                        "com.lspbox.INSTALL_STATUS");
+        try {
+            // Android 13+ requires an export flag; older versions do
+            // not have the three-argument overload.
+            ctx.getClass().getMethod("registerReceiver",
+                    android.content.BroadcastReceiver.class,
+                    android.content.IntentFilter.class, int.class)
+                    .invoke(ctx, receiver, filter, 4 /* NOT_EXPORTED */);
+        } catch (Throwable e) {
+            ctx.registerReceiver(receiver, filter);
         }
     }
 

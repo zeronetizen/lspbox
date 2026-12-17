@@ -497,9 +497,14 @@ public class MainActivity extends Activity {
                     // host to install over the current body. Do not mark
                     // the version as updated; the new body reports its
                     // own version on start.
-                    setStatus("本体 " + latest + " 已下载到 "
-                            + apk.getAbsolutePath()
-                            + "。请退出空间，在宿主机上用文件管理器打开这个文件，覆盖安装本体；装完重新打开本体即可。");
+                    // Ask the body process to hand this APK to the
+                    // system installer on the host.
+                    try (java.io.FileWriter w = new java.io.FileWriter(
+                            "/sdcard/lspbox/install-request.txt")) {
+                        w.write(apk.getName());
+                    }
+                    setStatus("本体 " + latest + " 已下载，正在通知本体调用系统安装，请留意系统安装确认弹窗。若无弹窗，文件在 "
+                            + apk.getAbsolutePath());
                     return;
                 }
                 setStatus("下载完成，正在拉起安装…");
