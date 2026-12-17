@@ -130,7 +130,9 @@ public class MainActivity extends Activity {
         });
         root.addView(saveThreads);
 
-        setContentView(root);
+        ScrollView homeScroll = new ScrollView(this);
+        homeScroll.addView(root);
+        setContentView(homeScroll);
         requestStoragePermission();
     }
 
@@ -368,6 +370,10 @@ public class MainActivity extends Activity {
             pickScope.setOnClickListener(v -> showScopePicker(e));
             root.addView(pickScope);
         }
+        Button backModules = new Button(this);
+        backModules.setText("返回");
+        backModules.setOnClickListener(v -> recreate());
+        root.addView(backModules);
         Button save = new Button(this);
         save.setText("保存配置");
         save.setOnClickListener(v -> saveConfig(entries));
@@ -398,6 +404,10 @@ public class MainActivity extends Activity {
             boxes.add(box);
             root.addView(box);
         }
+        Button backScope = new Button(this);
+        backScope.setText("返回（不保存勾选）");
+        backScope.setOnClickListener(v -> showModules());
+        root.addView(backScope);
         Button done = new Button(this);
         done.setText("确定");
         done.setOnClickListener(v -> {
@@ -481,6 +491,10 @@ public class MainActivity extends Activity {
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
+        Button backLog = new Button(this);
+        backLog.setText("返回");
+        backLog.setOnClickListener(v -> recreate());
+        buttons.addView(backLog);
         Button copy = new Button(this);
         copy.setText("复制全部");
         buttons.addView(copy);

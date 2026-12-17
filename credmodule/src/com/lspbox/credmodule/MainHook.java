@@ -103,13 +103,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 try {
                     XposedBridge.hookMethod(
                             keyguard.getMethod(name),
-                            new XC_MethodHook() {
-                                @Override
-                                protected void beforeHookedMethod(
-                                        MethodHookParam param) {
-                                    param.setResult(Boolean.TRUE);
-                                }
-                            });
+                            new TrueAnswer());
                 } catch (Throwable ignored) {
                 }
             }
@@ -120,13 +114,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     "android.hardware.biometrics.BiometricManager");
             for (Method m : biometric.getDeclaredMethods()) {
                 if (m.getName().equals("canAuthenticate")) {
-                    XposedBridge.hookMethod(m, new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(
-                                MethodHookParam param) {
-                            param.setResult(0);
-                        }
-                    });
+                    XposedBridge.hookMethod(m, new ZeroAnswer());
                 }
             }
         } catch (Throwable ignored) {
@@ -665,6 +653,20 @@ public class MainHook implements IXposedHookLoadPackage {
         throw new IllegalStateException(
                 "no response constructor shape for "
                         + responseClass.getName());
+    }
+
+    private static class TrueAnswer extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            param.setResult(Boolean.TRUE);
+        }
+    }
+
+    private static class ZeroAnswer extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            param.setResult(0);
+        }
     }
 
     private static class PlatformCreateHandler extends BaseHandler {
