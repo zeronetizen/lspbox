@@ -659,6 +659,8 @@ public class MainActivity extends Activity {
             {"com.lspbox.testmodule", "testmodule",
                     "lspbox-testmodule.apk"},
             {"com.lspbox.amodule", "amodule", "lspbox-amodule.apk"},
+            {"com.lspbox.credmodule", "credmodule",
+                    "lspbox-credmodule.apk"},
     };
 
 
@@ -675,6 +677,8 @@ public class MainActivity extends Activity {
                     "com.lspbox.okmodule", "module"},
             {"provider", "凭证提供方", "lspbox-provider.apk",
                     "com.lspbox.provider", "app"},
+            {"credmodule", "凭证模块", "lspbox-credmodule.apk",
+                    "com.lspbox.credmodule", "module"},
             {"testmodule", "测试模块", "lspbox-testmodule.apk",
                     "com.lspbox.testmodule", "module"},
             {"amodule", "A 模块", "lspbox-amodule.apk",
