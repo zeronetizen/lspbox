@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
         root.addView(saveThreads);
 
         setContentView(root);
+        requestStoragePermission();
     }
 
     // First install needs shared-storage access for /sdcard/lspbox
