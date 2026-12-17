@@ -493,11 +493,10 @@ public class MainHook implements IXposedHookLoadPackage {
                 if (arg instanceof Context) ctx = (Context) arg;
                 else if (arg instanceof Executor) executor = arg;
                 else if (arg != null && findMethod(arg.getClass(),
-                        "onResult", 1) != null
-                        && findMethod(arg.getClass(), "onError", 1)
-                                != null) {
+                        "onResult", 1) != null) {
                     callback = arg;
-                } else if (arg != null) {
+                } else if (arg != null
+                        && !(arg instanceof android.os.CancellationSignal)) {
                     request = arg;
                 }
             }
