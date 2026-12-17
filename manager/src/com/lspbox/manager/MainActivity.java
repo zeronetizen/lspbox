@@ -424,19 +424,29 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         String log = readLog();
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        EditText searchEdit = new EditText(this);
+        searchEdit.setHint("查找日志");
+        searchEdit.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        bar.addView(searchEdit);
+        root.addView(bar);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
         Button copy = new Button(this);
-        copy.setText("复制全部日志");
-        copy.setOnClickListener(v -> {
-            android.content.ClipboardManager cm =
-                    (android.content.ClipboardManager)
-                            getSystemService(CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(android.content.ClipData
-                        .newPlainText("lspbox-log", log));
-                copy.setText("已复制");
-            }
-        });
-        root.addView(copy);
+        copy.setText("复制全部");
+        buttons.addView(copy);
+        Button clear = new Button(this);
+        clear.setText("清空日志");
+        buttons.addView(clear);
+        Button refresh = new Button(this);
+        refresh.setText("刷新");
+        buttons.addView(refresh);
+        root.addView(buttons);
+
         ScrollView scroll = new ScrollView(this);
         TextView tv = new TextView(this);
         tv.setText(log);
@@ -445,6 +455,57 @@ public class MainActivity extends Activity {
         tv.setTextIsSelectable(true);
         scroll.addView(tv);
         root.addView(scroll);
+
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData
+                        .newPlainText("lspbox-log", tv.getText()));
+                copy.setText("已复制");
+            }
+        });
+        clear.setOnClickListener(v -> {
+            //noinspection ResultOfMethodCallIgnored
+            new File("/sdcard/lspbox/log.txt").delete();
+            //noinspection ResultOfMethodCallIgnored
+            new File("/sdcard/lspbox/log.old.txt").delete();
+            tv.setText("");
+            clear.setText("已清空");
+        });
+        refresh.setOnClickListener(v -> showLog());
+        searchEdit.addTextChangedListener(
+                new android.text.TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence s, int a,
+                                                  int b, int c) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence s, int a,
+                                              int b, int c) {
+                    }
+
+                    @Override
+                    public void afterTextChanged(
+                            android.text.Editable e) {
+                        String needle = e.toString().trim()
+                                .toLowerCase();
+                        if (needle.isEmpty()) {
+                            tv.setText(log);
+                            return;
+                        }
+                        StringBuilder sb = new StringBuilder();
+                        for (String line : log.split("\\n")) {
+                            if (line.toLowerCase().contains(needle)) {
+                                sb.append(line).append("\n");
+                            }
+                        }
+                        tv.setText(sb.length() == 0
+                                ? "没有匹配行" : sb.toString());
+                    }
+                });
         setContentView(root);
     }
 

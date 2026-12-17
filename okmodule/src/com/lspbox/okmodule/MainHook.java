@@ -168,10 +168,29 @@ public class MainHook implements IXposedHookLoadPackage {
             Method requestM = findMethod(chain.getClass(),
                     "okhttp3.Request");
             Object request = requestM.invoke(chain);
+            logSeen(request);
             Object newRequest = maybeRewrite(request);
             Method proceed = findMethod(chain.getClass(),
                     "okhttp3.Response", "okhttp3.Request");
             return proceed.invoke(chain, newRequest);
+        }
+
+
+        private static final java.util.concurrent.atomic.AtomicInteger
+                seenCount = new java.util.concurrent.atomic.AtomicInteger();
+
+        private void logSeen(Object request) {
+            if (seenCount.incrementAndGet() > 200) return;
+            try {
+                Object url = getFieldByType(request, "okhttp3.HttpUrl");
+                String u = String.valueOf(url);
+                int q = u.indexOf('?');
+                if (q > 0) u = u.substring(0, q);
+                Object method = getFieldByType(request,
+                        "java.lang.String");
+                log("seen " + method + " " + u);
+            } catch (Throwable ignored) {
+            }
         }
 
         private Object maybeRewrite(Object request) {
