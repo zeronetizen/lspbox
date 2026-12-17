@@ -157,6 +157,8 @@ public class MainActivity extends Activity {
         String label;
         String apkPath;
         String scope;
+        String version;
+        boolean enabled = true;
         CheckBox enabledBox;
         EditText scopeEdit;
     }
@@ -172,6 +174,7 @@ public class MainActivity extends Activity {
             ModuleEntry e = new ModuleEntry();
             e.pkg = pi.packageName;
             e.label = String.valueOf(ai.loadLabel(getPackageManager()));
+            e.version = pi.versionName;
             e.apkPath = ai.sourceDir;
             Object scope = ai.metaData.get("xposedscope");
             e.scope = scope == null ? "" : String.valueOf(scope);
@@ -196,6 +199,7 @@ public class MainActivity extends Activity {
                 ModuleEntry e = new ModuleEntry();
                 e.pkg = pi.packageName;
                 e.label = f.getName();
+                e.version = pi.versionName;
                 e.apkPath = f.getAbsolutePath();
                 Object scope = ai.metaData.get("xposedscope");
                 e.scope = scope == null ? "" : String.valueOf(scope);
@@ -218,18 +222,22 @@ public class MainActivity extends Activity {
         }
         for (ModuleEntry e : entries) {
             TextView tv = new TextView(this);
-            tv.setText(e.label + " (" + e.pkg + ")");
+            tv.setText(e.label + " " + (e.version == null ? "" : e.version)
+                    + " (" + e.pkg + ")");
             tv.setTextSize(16);
             root.addView(tv);
             e.enabledBox = new CheckBox(this);
             e.enabledBox.setText("启用");
-            e.enabledBox.setChecked(e.enabledBox == null
-                    || e.enabledBox.isChecked());
+            e.enabledBox.setChecked(e.enabled);
+            e.enabledBox.setOnCheckedChangeListener(
+                    (v, checked) -> e.enabled = checked);
             root.addView(e.enabledBox);
             e.scopeEdit = new EditText(this);
             e.scopeEdit.setHint("作用域包名，逗号分隔");
-            e.scopeEdit.setText(e.scopeEdit == null ? e.scope
-                    : e.scopeEdit.getText().toString());
+            if (e.scopeEdit.getText().length() > 0) {
+                e.scope = e.scopeEdit.getText().toString();
+            }
+            e.scopeEdit.setText(e.scope);
             root.addView(e.scopeEdit);
             Button pickScope = new Button(this);
             pickScope.setText("勾选作用域应用");
@@ -276,7 +284,8 @@ public class MainActivity extends Activity {
                     sb.append(box.getTag());
                 }
             }
-            entry.scopeEdit.setText(sb.toString());
+            entry.scope = sb.toString();
+            entry.scopeEdit.setText(entry.scope);
             showModules();
         });
         root.addView(done);
