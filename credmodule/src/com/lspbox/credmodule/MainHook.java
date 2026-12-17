@@ -107,8 +107,13 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
             for (String path : paths) {
-                dalvik.system.DexFile dex =
-                        new dalvik.system.DexFile(path);
+                dalvik.system.DexFile dex;
+                try {
+                    dex = new dalvik.system.DexFile(path);
+                } catch (Throwable t) {
+                    log("dex open skipped " + path + ": " + t);
+                    continue;
+                }
                 java.util.Enumeration<String> names = dex.entries();
                 while (names.hasMoreElements()) {
                     String name = names.nextElement();
