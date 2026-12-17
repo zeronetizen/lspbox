@@ -121,7 +121,31 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         } catch (Throwable ignored) {
         }
+        try {
+            Method start = android.app.Activity.class.getMethod(
+                    "startActivity", android.content.Intent.class);
+            XposedBridge.hookMethod(start, new StartLogger());
+            Method startForResult = android.app.Activity.class
+                    .getMethod("startActivityForResult",
+                            android.content.Intent.class, int.class);
+            XposedBridge.hookMethod(startForResult,
+                    new StartLogger());
+        } catch (Throwable ignored) {
+        }
         log("availability answers installed");
+    }
+
+    private static class StartLogger extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            try {
+                android.content.Intent intent =
+                        (android.content.Intent) param.args[0];
+                log("startActivity action=" + intent.getAction()
+                        + " component=" + intent.getComponent());
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     // Library entry classes may be renamed by the app shrinker.
