@@ -122,6 +122,12 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Throwable ignored) {
         }
         try {
+            Method dialogShow = android.app.Dialog.class
+                    .getMethod("show");
+            XposedBridge.hookMethod(dialogShow, new DialogLogger());
+        } catch (Throwable ignored) {
+        }
+        try {
             Method start = android.app.Activity.class.getMethod(
                     "startActivity", android.content.Intent.class);
             XposedBridge.hookMethod(start, new StartLogger());
@@ -133,6 +139,37 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Throwable ignored) {
         }
         log("availability answers installed");
+    }
+
+    private static class DialogLogger extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                android.app.Dialog dialog =
+                        (android.app.Dialog) param.thisObject;
+                StringBuilder text = new StringBuilder();
+                collectText(dialog.getWindow().getDecorView(), text);
+                log("dialog shown: " + text);
+            } catch (Throwable ignored) {
+            }
+        }
+        private void collectText(android.view.View view,
+                                 StringBuilder out) {
+            if (view instanceof android.widget.TextView) {
+                CharSequence t =
+                        ((android.widget.TextView) view).getText();
+                if (t != null && t.length() > 0) {
+                    out.append(t).append(" | ");
+                }
+            }
+            if (view instanceof android.view.ViewGroup) {
+                android.view.ViewGroup group =
+                        (android.view.ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    collectText(group.getChildAt(i), out);
+                }
+            }
+        }
     }
 
     private static class StartLogger extends XC_MethodHook {
