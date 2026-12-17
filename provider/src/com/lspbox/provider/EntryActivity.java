@@ -46,18 +46,38 @@ public class EntryActivity extends Activity {
     private boolean scanning;
     private int resultCount;
     private int crossDeviceCount;
+    private static EntryActivity current;
     private TextView status;
     private Button scanButton;
 
     private final ScanCallback callback = new ScanHandler();
 
-    private class ScanHandler extends ScanCallback {
+    private static class ScanButtonListener
+            implements android.view.View.OnClickListener {
+        @Override
+        public void onClick(android.view.View v) {
+            if (current.scanning) {
+                current.stopScan("manual");
+            } else {
+                current.requestThenScan();
+            }
+        }
+    }
+
+    private static class ScanTimeout implements Runnable {
+        @Override
+        public void run() {
+            if (current.scanning) current.stopScan("timeout");
+        }
+    }
+
+    private static class ScanHandler extends ScanCallback {
         @Override
         public void onScanResult(int callbackType, ScanResult result) {
-            resultCount++;
+            current.resultCount++;
             String address = result.getDevice() == null
                     ? "" : result.getDevice().getAddress();
-            boolean firstSeen = seenAddresses.add(address);
+            boolean firstSeen = current.seenAddresses.add(address);
             boolean crossDevice = false;
             StringBuilder services = new StringBuilder();
             ScanRecord record = result.getScanRecord();
@@ -71,34 +91,35 @@ public class EntryActivity extends Activity {
                     services.append(parcel.getUuid().toString());
                 }
             }
-            if (crossDevice) crossDeviceCount++;
+            if (crossDevice) current.crossDeviceCount++;
             if (firstSeen || crossDevice) {
                 ProviderService.log("PROVIDER radio result rssi="
                         + result.getRssi()
                         + " crossDeviceService=" + crossDevice
                         + " services=" + services
-                        + " total=" + resultCount
-                        + " distinct=" + seenAddresses.size());
+                        + " total=" + current.resultCount
+                        + " distinct=" + current.seenAddresses.size());
             }
-            showStatus("Scanning... results=" + resultCount
-                    + " distinct=" + seenAddresses.size()
-                    + " crossDeviceService=" + crossDeviceCount);
+            current.showStatus("Scanning... results=" + current.resultCount
+                    + " distinct=" + current.seenAddresses.size()
+                    + " crossDeviceService=" + current.crossDeviceCount);
         }
 
         @Override
         public void onScanFailed(int errorCode) {
-            scanning = false;
+            current.scanning = false;
             ProviderService.log("PROVIDER radio scan failed code="
                     + errorCode);
-            showStatus("Scan failed, code=" + errorCode
+            current.showStatus("Scan failed, code=" + errorCode
                     + ". See shared log.");
-            scanButton.setText("Start radio scan check");
+            current.scanButton.setText("Start radio scan check");
         }
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        current = this;
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(64, 64, 64, 64);
@@ -111,13 +132,7 @@ public class EntryActivity extends Activity {
         layout.addView(status);
         scanButton = new Button(this);
         scanButton.setText("Start radio scan check");
-        scanButton.setOnClickListener(v -> {
-            if (scanning) {
-                stopScan("manual");
-            } else {
-                requestThenScan();
-            }
-        });
+        scanButton.setOnClickListener(new ScanButtonListener());
         layout.addView(scanButton);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(layout);
@@ -257,9 +272,7 @@ public class EntryActivity extends Activity {
             scanButton.setText("Stop radio scan check");
             ProviderService.log("PROVIDER radio scan started");
             showStatus("Scanning for 30 seconds...");
-            handler.postDelayed(() -> {
-                if (scanning) stopScan("timeout");
-            }, SCAN_MS);
+            handler.postDelayed(new ScanTimeout(), SCAN_MS);
         } catch (Throwable t) {
             scanning = false;
             ProviderService.log("PROVIDER radio scan start error: " + t);
