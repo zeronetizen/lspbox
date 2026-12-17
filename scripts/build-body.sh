@@ -37,7 +37,7 @@ mv build/body/*-lspatched.apk build/lspbox-gbox.apk
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:"$KS_PASS" \
   --ks-key-alias "$ALIAS" --key-pass pass:"$KEY_PASS" \
   --v1-signing-enabled true --v2-signing-enabled true \
-  --v3-signing-enabled true \
+  --v3-signing-enabled true --min-sdk-version 21 \
   --out build/lspbox-gbox.apk build/lspbox-gbox-aligned.apk
-"$BT/apksigner" verify -v build/lspbox-gbox.apk
+"$BT/apksigner" verify -v --min-sdk-version 21 build/lspbox-gbox.apk
 sha256sum build/lspbox-gbox.apk
