@@ -258,7 +258,45 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 }
                 log("resp " + code + " " + u);
+                if (code instanceof Integer && (Integer) code >= 400) {
+                    logErrorBody(response);
+                }
             } catch (Throwable ignored) {
+            }
+        }
+
+
+        private void logErrorBody(Object response) {
+            try {
+                Method peek = null;
+                for (Method m : response.getClass()
+                        .getDeclaredMethods()) {
+                    if (m.getReturnType().getName()
+                            .equals("okhttp3.ResponseBody")
+                            && m.getParameterTypes().length == 1
+                            && m.getParameterTypes()[0] == long.class) {
+                        peek = m;
+                        break;
+                    }
+                }
+                if (peek == null) return;
+                peek.setAccessible(true);
+                Object body = peek.invoke(response, 4096L);
+                if (body == null) return;
+                for (Method m : body.getClass().getDeclaredMethods()) {
+                    if (m.getReturnType() == String.class
+                            && m.getParameterTypes().length == 0) {
+                        m.setAccessible(true);
+                        String text = String.valueOf(m.invoke(body));
+                        if (text.length() > 300) {
+                            text = text.substring(0, 300);
+                        }
+                        log("resp body: " + text);
+                        return;
+                    }
+                }
+            } catch (Throwable t) {
+                log("resp body read failed: " + t);
             }
         }
 
@@ -293,6 +331,13 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
                 JSONObject json = new JSONObject(
                         new String(raw, StandardCharsets.UTF_8));
+                StringBuilder keyList = new StringBuilder();
+                Iterator<String> existing = json.keys();
+                while (existing.hasNext()) {
+                    if (keyList.length() > 0) keyList.append(",");
+                    keyList.append(existing.next());
+                }
+                log("matched " + matched + " body keys: " + keyList);
                 Iterator<String> keys = set.keys();
                 while (keys.hasNext()) {
                     String k = keys.next();
