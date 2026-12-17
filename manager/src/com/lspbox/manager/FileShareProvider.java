@@ -23,7 +23,9 @@ public class FileShareProvider extends ContentProvider {
         if (name == null || name.contains("/") || name.contains("..")) {
             return null;
         }
-        return new File(getContext().getCacheDir(), name);
+        File inUpdates = new File("/sdcard/lspbox/updates", name);
+        return inUpdates.exists() ? inUpdates
+                : new File(getContext().getCacheDir(), name);
     }
 
     @Override

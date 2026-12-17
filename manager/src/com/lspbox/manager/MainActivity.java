@@ -307,7 +307,11 @@ public class MainActivity extends Activity {
 
     private File download(String url, String fileName) throws Exception {
         HttpURLConnection conn = open(url);
-        File out = new File(getCacheDir(), fileName);
+        File dir = new File("/sdcard/lspbox/updates");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File out = dir.isDirectory() ? new File(dir, fileName)
+                : new File(getCacheDir(), fileName);
         try (InputStream in = conn.getInputStream();
              FileOutputStream fos = new FileOutputStream(out)) {
             byte[] buf = new byte[64 * 1024];
@@ -344,7 +348,17 @@ public class MainActivity extends Activity {
         intent.setDataAndType(uri, "application/vnd.android.package-archive");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_ACTIVITY_NEW_TASK);
-        runOnUiThread(() -> startActivity(intent));
+        runOnUiThread(() -> {
+            try {
+                startActivity(intent);
+                setStatus("已拉起安装；若无反应，文件在 " + apk.getAbsolutePath()
+                        + "，请用本体空间的安装功能手动安装");
+            } catch (Exception e) {
+                setStatus("拉起安装失败：" + e.getMessage()
+                        + "。文件在 " + apk.getAbsolutePath()
+                        + "，请用本体空间的安装功能手动安装");
+            }
+        });
     }
 
     static int compareVersion(String a, String b) {
