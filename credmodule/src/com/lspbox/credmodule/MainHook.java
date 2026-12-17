@@ -156,13 +156,15 @@ public class MainHook implements IXposedHookLoadPackage {
                     continue;
                 }
                 Class<?> candidate;
+                Method[] methods;
                 try {
                     candidate = Class.forName(name, false,
                             lp.classLoader);
+                    methods = candidate.getDeclaredMethods();
                 } catch (Throwable t) {
                     continue;
                 }
-                for (Method m : candidate.getDeclaredMethods()) {
+                for (Method m : methods) {
                     String mn = m.getName();
                     if (!mn.equals("onCreateCredential")
                             && !mn.equals("onGetCredential")) {
