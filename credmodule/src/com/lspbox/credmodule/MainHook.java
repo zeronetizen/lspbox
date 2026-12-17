@@ -83,7 +83,88 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             log("no platform credential manager in " + lp.packageName);
         }
+        if (installed == 0) {
+            installed = scanBySignature(lp);
+        }
         log("installed in " + lp.packageName + " handlers=" + installed);
+    }
+
+    // Library entry classes may be renamed by the app shrinker.
+    // Find them by method shape instead: a context, a request, a
+    // cancellation signal, an executor and a result callback.
+    private int scanBySignature(XC_LoadPackage.LoadPackageParam lp) {
+        int installed = 0;
+        try {
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            if (lp.appInfo != null) {
+                if (lp.appInfo.sourceDir != null) {
+                    paths.add(lp.appInfo.sourceDir);
+                }
+                if (lp.appInfo.splitSourceDirs != null) {
+                    for (String split : lp.appInfo.splitSourceDirs) {
+                        paths.add(split);
+                    }
+                }
+            }
+            for (String path : paths) {
+                dalvik.system.DexFile dex =
+                        new dalvik.system.DexFile(path);
+                java.util.Enumeration<String> names = dex.entries();
+                while (names.hasMoreElements()) {
+                    String name = names.nextElement();
+                    String lower = name.toLowerCase();
+                    if (!lower.contains("credential")
+                            || lower.contains("exception")) {
+                        continue;
+                    }
+                    Class<?> candidate;
+                    try {
+                        candidate = Class.forName(name, false,
+                                lp.classLoader);
+                    } catch (Throwable t) {
+                        continue;
+                    }
+                    for (Method m : candidate.getDeclaredMethods()) {
+                        Class<?>[] params = m.getParameterTypes();
+                        if (params.length != 5) continue;
+                        boolean hasContext = false;
+                        boolean hasExecutor = false;
+                        boolean hasCallback = false;
+                        for (Class<?> param : params) {
+                            if (Context.class.isAssignableFrom(param)) {
+                                hasContext = true;
+                            }
+                            if (Executor.class.isAssignableFrom(param)) {
+                                hasExecutor = true;
+                            }
+                            if (findMethod(param, "onResult", 1) != null
+                                    && findMethod(param, "onError", 1)
+                                            != null) {
+                                hasCallback = true;
+                            }
+                        }
+                        if (!hasContext || !hasExecutor || !hasCallback) {
+                            continue;
+                        }
+                        String requestName = params[1].getName()
+                                .toLowerCase();
+                        boolean create = requestName.contains("create");
+                        boolean get = requestName.contains("get");
+                        log("candidate " + name + "." + m.getName()
+                                + " request=" + params[1].getName());
+                        if (!create && !get) continue;
+                        XposedBridge.hookMethod(m, create
+                                ? new CreateHandler(lp.classLoader)
+                                : new GetHandler(lp.classLoader));
+                        installed++;
+                    }
+                }
+                dex.close();
+            }
+        } catch (Throwable t) {
+            log("signature scan failed: " + t);
+        }
+        return installed;
     }
 
     private static String findJson(Object request) {
