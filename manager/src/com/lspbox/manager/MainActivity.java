@@ -89,6 +89,11 @@ public class MainActivity extends Activity {
         pickInstall.setOnClickListener(v -> pickFile());
         root.addView(pickInstall);
 
+        Button catalog = new Button(this);
+        catalog.setText("组件目录（可安装/更新）");
+        catalog.setOnClickListener(v -> showCatalog());
+        root.addView(catalog);
+
         Button modules = new Button(this);
         modules.setText("模块列表");
         modules.setOnClickListener(v -> showModules());
@@ -561,7 +566,11 @@ public class MainActivity extends Activity {
     }
 
     private void setStatus(String text) {
-        runOnUiThread(() -> status.setText(text));
+        runOnUiThread(() -> {
+            status.setText(text);
+            android.widget.Toast.makeText(this, text,
+                    android.widget.Toast.LENGTH_LONG).show();
+        });
     }
 
     private void checkUpdate(boolean body) {
@@ -615,6 +624,134 @@ public class MainActivity extends Activity {
                     "lspbox-testmodule.apk"},
             {"com.lspbox.amodule", "amodule", "lspbox-amodule.apk"},
     };
+
+
+    // Every component shipped in our releases:
+    // {component, label, asset, package, kind}
+    // kind: module = file in modules dir, app = session install in
+    // space, body = host install request, manager = self update.
+    private static final String[][] COMPONENTS = {
+            {"body", "本体 (GBox)", "lspbox-gbox.apk",
+                    "com.gbox.android", "body"},
+            {"manager", "管理端", "lspbox-manager.apk",
+                    "com.lspbox.manager", "manager"},
+            {"okmodule", "OkHttp 模块", "lspbox-okmodule.apk",
+                    "com.lspbox.okmodule", "module"},
+            {"provider", "凭证提供方", "lspbox-provider.apk",
+                    "com.lspbox.provider", "app"},
+            {"testmodule", "测试模块", "lspbox-testmodule.apk",
+                    "com.lspbox.testmodule", "module"},
+            {"amodule", "A 模块", "lspbox-amodule.apk",
+                    "com.lspbox.amodule", "module"},
+            {"aapp", "A 应用", "lspbox-aapp.apk",
+                    "com.lspbox.aapp", "app"},
+    };
+
+    private String installedVersion(String[] comp) {
+        try {
+            if (comp[4].equals("body")) return bodyVersion();
+            if (comp[4].equals("manager")) return currentVersion();
+            if (comp[4].equals("module")) {
+                for (ModuleEntry e : scanModules()) {
+                    if (e.pkg.equals(comp[3])) return e.version;
+                }
+                return null;
+            }
+            PackageInfo pi = getPackageManager()
+                    .getPackageInfo(comp[3], 0);
+            return pi.versionName;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void showCatalog() {
+        setStatus("正在读取组件目录…");
+        new Thread(() -> {
+            try {
+                String tag = latestTag();
+                java.util.Map<String, String> latest =
+                        new java.util.HashMap<>();
+                for (String[] comp : COMPONENTS) {
+                    latest.put(comp[0], componentVersion(tag, comp[0]));
+                }
+                runOnUiThread(() -> renderCatalog(tag, latest));
+            } catch (Exception e) {
+                setStatus("读取组件目录失败：" + e.getMessage());
+            }
+        }).start();
+    }
+
+    private void renderCatalog(String tag,
+                               java.util.Map<String, String> latest) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(48, 48, 48, 48);
+        TextView title = new TextView(this);
+        title.setText("组件目录（Release v" + tag + "）");
+        title.setTextSize(20);
+        root.addView(title);
+        TextView note = new TextView(this);
+        note.setText("模块下载后放进模块目录，在模块列表里启用和勾作用域；"
+                + "应用类组件直接安装到空间；本体走系统安装确认。");
+        note.setPadding(0, 16, 0, 16);
+        root.addView(note);
+        for (String[] comp : COMPONENTS) {
+            String installed = installedVersion(comp);
+            String newest = latest.get(comp[0]);
+            TextView label = new TextView(this);
+            label.setText(comp[1] + "  已装 "
+                    + (installed == null ? "未安装" : installed)
+                    + "  最新 " + newest);
+            label.setPadding(0, 24, 0, 8);
+            root.addView(label);
+            Button action = new Button(this);
+            boolean upToDate = installed != null && newest != null
+                    && compareVersion(newest, installed) <= 0;
+            action.setText(upToDate ? "已是最新"
+                    : installed == null ? "下载安装" : "更新到 " + newest);
+            action.setEnabled(!upToDate);
+            action.setOnClickListener(v ->
+                    installComponent(tag, comp, newest));
+            root.addView(action);
+        }
+        Button back = new Button(this);
+        back.setText("返回");
+        back.setOnClickListener(v -> recreate());
+        root.addView(back);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    private void installComponent(String tag, String[] comp,
+                                  String newest) {
+        new Thread(() -> {
+            try {
+                setStatus("正在下载 " + comp[1] + " " + newest + "…");
+                File apk = downloadWithFallback(DOWNLOAD_BASE + "v"
+                        + tag + "/" + comp[2], comp[2]);
+                if (comp[4].equals("module")) {
+                    installModuleFile(apk, comp[3], comp[2]);
+                    moduleEntries = null;
+                    setStatus(comp[1] + " 已放入模块目录，"
+                            + "去模块列表启用并勾作用域，重启目标应用生效");
+                } else if (comp[4].equals("body")) {
+                    try (java.io.FileWriter w = new java.io.FileWriter(
+                            "/sdcard/lspbox/install-request.txt")) {
+                        w.write(apk.getName());
+                    }
+                    setStatus("本体已下载，正在通知本体调用系统安装，"
+                            + "请留意系统安装确认弹窗");
+                } else {
+                    setStatus("下载完成，正在拉起安装…");
+                    install(apk);
+                }
+            } catch (Exception e) {
+                setStatus("安装 " + comp[1] + " 失败：" + e.getMessage());
+            }
+        }).start();
+    }
 
     private void checkModuleUpdates() {
         setStatus("正在检查模块更新…");
