@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
     private String latestTag() throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(RELEASES_URL).openConnection();
         conn.setInstanceFollowRedirects(false);
-        conn.setConnectTimeout(15000);
+        conn.setConnectTimeout(30000);
         conn.setReadTimeout(30000);
         conn.setRequestProperty("User-Agent", "lspbox-manager");
         int code = conn.getResponseCode();
@@ -461,8 +461,8 @@ public class MainActivity extends Activity {
                 try {
                     HttpURLConnection conn = (HttpURLConnection)
                             new URL(url).openConnection();
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(60000);
+                    conn.setConnectTimeout(30000);
+                    conn.setReadTimeout(300000);
                     conn.setRequestProperty("User-Agent", "lspbox-manager");
                     conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
                     int code = conn.getResponseCode();
@@ -533,8 +533,8 @@ public class MainActivity extends Activity {
 
     private HttpURLConnection open(String url) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(60000);
+        conn.setConnectTimeout(30000);
+        conn.setReadTimeout(300000);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
         conn.setRequestProperty("User-Agent", "lspbox-manager");
         int code = conn.getResponseCode();
