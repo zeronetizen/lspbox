@@ -92,6 +92,34 @@ jobs:
           name: lspbox-gbox
           path: build/lspbox-gbox.apk
 
+      - name: Build test module APK
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.SIGNING_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+        run: |
+          set -e
+          SDK=$ANDROID_HOME
+          BT=$SDK/build-tools/34.0.0
+          PLAT=$SDK/platforms/android-34/android.jar
+          mkdir -p build/tm-classes build/tm-dex
+          javac --release 17 -encoding UTF-8 -cp $PLAT -d build/tm-classes \
+            $(find testmodule/src framework/src/de -name '*.java')
+          $BT/d8 --lib $PLAT --output build/tm-dex \
+            $(find build/tm-classes/com -name '*.class')
+          $BT/aapt2 link -o build/testmodule-unsigned.apk -I $PLAT \
+            --manifest testmodule/AndroidManifest.xml -A testmodule/assets
+          cd build/tm-dex && zip -q ../testmodule-unsigned.apk classes.dex && cd ../..
+          $BT/zipalign -f 4 build/testmodule-unsigned.apk build/testmodule-aligned.apk
+          echo "$KEYSTORE_B64" | base64 -d > build/signing.keystore
+          $BT/apksigner sign --ks build/signing.keystore \
+            --ks-pass pass:"$KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" \
+            --key-pass pass:"$KEY_PASS" \
+            --out build/lspbox-testmodule.apk build/testmodule-aligned.apk
+          $BT/apksigner verify build/lspbox-testmodule.apk
+          sha256sum build/lspbox-testmodule.apk
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -99,3 +127,4 @@ jobs:
           files: |
             build/lspbox-manager.apk
             build/lspbox-gbox.apk
+            build/lspbox-testmodule.apk
