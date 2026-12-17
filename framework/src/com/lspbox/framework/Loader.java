@@ -76,7 +76,11 @@ public class Loader implements IXposedHookLoadPackage {
                     continue;
                 }
                 String file = m.optString("file", "");
-                if (file.isEmpty()) continue;
+                if (file.isEmpty()) {
+                    log("W", "module entry has empty file for "
+                            + lpparam.packageName);
+                    continue;
+                }
                 loadModule(file.startsWith("/") ? new File(file) : new File(MODULE_DIR, file), lpparam);
             }
         } catch (Throwable t) {
@@ -199,23 +203,38 @@ public class Loader implements IXposedHookLoadPackage {
                 return;
             }
             File optDir = new File(BASE_DIR, "opt");
-            //noinspection ResultOfMethodCallIgnored
-            optDir.mkdirs();
-            DexClassLoader cl = new DexClassLoader(
-                    apk.getAbsolutePath(), optDir.getAbsolutePath(), null,
-                    lpparam.classLoader);
-            Class<?> cls = cl.loadClass(entry);
-            Object instance = cls.newInstance();
-            if (instance instanceof IXposedHookLoadPackage) {
-                ((IXposedHookLoadPackage) instance).handleLoadPackage(lpparam);
-                log("I", "loaded module " + apk.getName()
-                        + " into " + lpparam.packageName);
-            } else {
-                log("W", "entry class does not implement loader interface: "
-                        + entry);
+            try {
+                loadModuleFrom(apk, entry, optDir, lpparam);
+            } catch (Throwable first) {
+                log("W", "load module failed with sdcard opt dir: "
+                        + apk.getName() + ": " + first);
+                File dataOpt = new File(lpparam.appInfo.dataDir,
+                        "lspbox-opt");
+                loadModuleFrom(apk, entry, dataOpt, lpparam);
             }
         } catch (Throwable t) {
+            log("E", "load module failed: " + apk.getName() + ": " + t);
             Log.e(TAG, "load module failed: " + apk.getName(), t);
+        }
+    }
+
+    private void loadModuleFrom(File apk, String entry, File optDir,
+                                XC_LoadPackage.LoadPackageParam lpparam)
+            throws Exception {
+        //noinspection ResultOfMethodCallIgnored
+        optDir.mkdirs();
+        DexClassLoader cl = new DexClassLoader(
+                apk.getAbsolutePath(), optDir.getAbsolutePath(), null,
+                lpparam.classLoader);
+        Class<?> cls = cl.loadClass(entry);
+        Object instance = cls.newInstance();
+        if (instance instanceof IXposedHookLoadPackage) {
+            ((IXposedHookLoadPackage) instance).handleLoadPackage(lpparam);
+            log("I", "loaded module " + apk.getName()
+                    + " into " + lpparam.packageName);
+        } else {
+            log("W", "entry class does not implement loader interface: "
+                    + entry);
         }
     }
 
