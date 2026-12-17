@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         root.addView(report);
 
         Button pickInstall = new Button(this);
-        pickInstall.setText("从文件选择安装");
+        pickInstall.setText("从文件导入模块");
         pickInstall.setOnClickListener(v -> pickFile());
         root.addView(pickInstall);
 
@@ -116,10 +116,22 @@ public class MainActivity extends Activity {
         setStatus("正在复制所选文件…");
         new Thread(() -> {
             try {
-                File dir = new File("/sdcard/lspbox/updates");
+                File dir = new File("/sdcard/lspbox/modules");
                 //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();
-                File out = new File(dir, "selected.apk");
+                String name = "imported-" + System.currentTimeMillis() + ".apk";
+                try (android.database.Cursor c = getContentResolver().query(
+                        uri, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        int idx = c.getColumnIndex(
+                                android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (idx >= 0 && c.getString(idx) != null) {
+                            name = c.getString(idx);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                File out = new File(dir, name);
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      FileOutputStream fos = new FileOutputStream(out)) {
                     byte[] buf = new byte[64 * 1024];
@@ -131,8 +143,8 @@ public class MainActivity extends Activity {
                         setStatus("正在复制：" + (done / 1024) + " KB");
                     }
                 }
-                setStatus("复制完成，正在拉起安装…");
-                install(out);
+                setStatus("模块已导入：" + out.getName()
+                        + "。到模块列表勾启用、填作用域保存");
             } catch (Exception e) {
                 setStatus("复制失败：" + e.getMessage());
             }
@@ -163,6 +175,31 @@ public class MainActivity extends Activity {
             Object scope = ai.metaData.get("xposedscope");
             e.scope = scope == null ? "" : String.valueOf(scope);
             out.add(e);
+        }
+        File modDir = new File("/sdcard/lspbox/modules");
+        File[] files = modDir.listFiles((d, n) -> n.endsWith(".apk"));
+        if (files != null) {
+            for (File f : files) {
+                PackageInfo pi = getPackageManager().getPackageArchiveInfo(
+                        f.getAbsolutePath(),
+                        android.content.pm.PackageManager.GET_META_DATA);
+                if (pi == null || pi.applicationInfo == null) continue;
+                ApplicationInfo ai = pi.applicationInfo;
+                if (ai.metaData == null
+                        || !ai.metaData.getBoolean("xposedmodule", false)) continue;
+                boolean dup = false;
+                for (ModuleEntry e : out) {
+                    if (e.pkg.equals(pi.packageName)) dup = true;
+                }
+                if (dup) continue;
+                ModuleEntry e = new ModuleEntry();
+                e.pkg = pi.packageName;
+                e.label = f.getName();
+                e.apkPath = f.getAbsolutePath();
+                Object scope = ai.metaData.get("xposedscope");
+                e.scope = scope == null ? "" : String.valueOf(scope);
+                out.add(e);
+            }
         }
         return out;
     }
