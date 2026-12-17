@@ -89,6 +89,11 @@ public class MainActivity extends Activity {
         pickInstall.setOnClickListener(v -> pickFile());
         root.addView(pickInstall);
 
+        Button storagePerm = new Button(this);
+        storagePerm.setText("授予存储权限");
+        storagePerm.setOnClickListener(v -> requestStoragePermission());
+        root.addView(storagePerm);
+
         Button catalog = new Button(this);
         catalog.setText("组件目录（可安装/更新）");
         catalog.setOnClickListener(v -> showCatalog());
@@ -126,6 +131,41 @@ public class MainActivity extends Activity {
         root.addView(saveThreads);
 
         setContentView(root);
+        requestStoragePermission();
+    }
+
+    // First install needs shared-storage access for /sdcard/lspbox
+    // (config, modules, logs, downloads). Ask at startup; on newer
+    // Android versions the all-files access settings page is the
+    // only route.
+    private void requestStoragePermission() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30
+                    && !android.os.Environment
+                            .isExternalStorageManager()) {
+                setStatus("需要存储权限才能读写 /sdcard/lspbox，"
+                        + "请在设置页授予全部文件访问");
+                Intent intent = new Intent(
+                        android.provider.Settings
+                                .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+                return;
+            }
+            if (checkSelfPermission(
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != android.content.pm.PackageManager
+                            .PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        android.Manifest.permission
+                                .READ_EXTERNAL_STORAGE,
+                        android.Manifest.permission
+                                .WRITE_EXTERNAL_STORAGE}, 1);
+            }
+        } catch (Exception e) {
+            setStatus("存储权限请求失败：" + e.getMessage()
+                    + "，请到系统设置里手动授予");
+        }
     }
 
     private void pickFile() {
