@@ -446,17 +446,35 @@ public class MainHook implements IXposedHookLoadPackage {
                 throws Exception {
             Method newBuilder = findMethod(request.getClass(),
                     "okhttp3.Request$Builder");
-            if (newBuilder == null) return null;
+            if (newBuilder == null) {
+                log("rebuild: no newBuilder method");
+                return null;
+            }
             Object builder = newBuilder.invoke(request);
             Field bodyField = fieldByType(builder.getClass(),
                     "okhttp3.RequestBody");
-            if (bodyField == null) return null;
+            if (bodyField == null) {
+                log("rebuild: no body field on builder");
+                return null;
+            }
             bodyField.setAccessible(true);
             bodyField.set(builder, newBody);
             Method build = findMethod(builder.getClass(),
                     "okhttp3.Request");
-            if (build == null) return null;
-            return build.invoke(builder);
+            if (build != null) return build.invoke(builder);
+            // R8 may inline/remove Builder.build(); the Request
+            // constructor taking the builder is the remaining path.
+            for (Constructor<?> c
+                    : request.getClass().getDeclaredConstructors()) {
+                Class<?>[] params = c.getParameterTypes();
+                if (params.length == 1 && params[0].getName().equals(
+                        "okhttp3.Request$Builder")) {
+                    c.setAccessible(true);
+                    return c.newInstance(builder);
+                }
+            }
+            log("rebuild: no build method or builder constructor");
+            return null;
         }
     }
 
