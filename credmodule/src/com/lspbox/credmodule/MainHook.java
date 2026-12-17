@@ -48,24 +48,40 @@ public class MainHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp)
             throws Throwable {
         ClassLoader cl = lp.classLoader;
-        Class<?> manager;
+        int installed = 0;
         try {
-            manager = Class.forName(
+            Class<?> manager = Class.forName(
                     "androidx.credentials.CredentialManager", false, cl);
+            for (Method m : manager.getDeclaredMethods()) {
+                String name = m.getName();
+                if (name.equals("createCredentialAsync")) {
+                    XposedBridge.hookMethod(m, new CreateHandler(cl));
+                    installed++;
+                } else if (name.equals("getCredentialAsync")) {
+                    XposedBridge.hookMethod(m, new GetHandler(cl));
+                    installed++;
+                }
+            }
         } catch (Throwable t) {
             log("no androidx credential manager in " + lp.packageName);
-            return;
         }
-        int installed = 0;
-        for (Method m : manager.getDeclaredMethods()) {
-            String name = m.getName();
-            if (name.equals("createCredentialAsync")) {
-                XposedBridge.hookMethod(m, new CreateHandler(cl));
-                installed++;
-            } else if (name.equals("getCredentialAsync")) {
-                XposedBridge.hookMethod(m, new GetHandler(cl));
-                installed++;
+        try {
+            Class<?> platform = Class.forName(
+                    "android.credentials.CredentialManager", false, cl);
+            for (Method m : platform.getDeclaredMethods()) {
+                String name = m.getName();
+                if (name.equals("createCredential")) {
+                    XposedBridge.hookMethod(m,
+                            new PlatformCreateHandler(cl));
+                    installed++;
+                } else if (name.equals("getCredential")) {
+                    XposedBridge.hookMethod(m,
+                            new PlatformGetHandler(cl));
+                    installed++;
+                }
             }
+        } catch (Throwable t) {
+            log("no platform credential manager in " + lp.packageName);
         }
         log("installed in " + lp.packageName + " handlers=" + installed);
     }
@@ -81,6 +97,21 @@ public class MainHook implements IXposedHookLoadPackage {
                     if (v instanceof String
                             && ((String) v).trim().startsWith("{")) {
                         return (String) v;
+                    }
+                    if (v instanceof android.os.Bundle) {
+                        android.os.Bundle bundle = (android.os.Bundle) v;
+                        for (String key : bundle.keySet()) {
+                            Object item = bundle.get(key);
+                            if (item instanceof String
+                                    && ((String) item).trim()
+                                            .startsWith("{")) {
+                                return (String) item;
+                            }
+                            if (item instanceof android.os.Bundle) {
+                                String json = findJson(item);
+                                if (json != null) return json;
+                            }
+                        }
                     }
                     if (v instanceof List) {
                         for (Object item : (List<?>) v) {
@@ -157,6 +188,35 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static Throwable makeError(ClassLoader cl, boolean create,
                                     String message) {
+        return makeError(cl, create, message, false);
+    }
+
+    private static Throwable makeError(ClassLoader cl, boolean create,
+                                    String message, boolean platform) {
+        if (platform) {
+            String[] pnames = create
+                    ? new String[]{"android.credentials"
+                            + ".CreateCredentialCancellationException",
+                            "android.credentials"
+                                    + ".CreateCredentialUnknownException"}
+                    : new String[]{"android.credentials"
+                            + ".GetCredentialCancellationException",
+                            "android.credentials"
+                                    + ".GetCredentialUnknownException"};
+            for (String name : pnames) {
+                try {
+                    Class<?> c = Class.forName(name, false, cl);
+                    try {
+                        return (Throwable) c.getConstructor(String.class)
+                                .newInstance(message);
+                    } catch (Throwable ignored) {
+                        return (Throwable) c.getConstructor()
+                                .newInstance();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
         String[] names = create
                 ? new String[]{"androidx.credentials.exceptions"
                         + ".CreateCredentialCancellationException",
@@ -184,6 +244,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private abstract static class BaseHandler extends XC_MethodHook {
         final ClassLoader cl;
         final boolean create;
+        boolean platform;
 
         BaseHandler(ClassLoader cl, boolean create) {
             this.cl = cl;
@@ -244,7 +305,7 @@ public class MainHook implements IXposedHookLoadPackage {
                         .setNegativeButton("取消", (d, w) ->
                                 deliver(callback, executor, null,
                                         makeError(cl, create,
-                                                "cancelled")))
+                                                "cancelled", platform)))
                         .show();
             } catch (Throwable t) {
                 log("dialog failed, completing directly: " + t);
@@ -263,7 +324,42 @@ public class MainHook implements IXposedHookLoadPackage {
                             : WebAuthnCore.assertEntry(ctx, options,
                                     origin(ctx));
                     Object response;
-                    if (create) {
+                    if (platform) {
+                        android.os.Bundle bundle =
+                                new android.os.Bundle();
+                        bundle.putString(create
+                                ? "androidx.credentials"
+                                        + ".BUNDLE_KEY_REGISTRATION_RESPONSE_JSON"
+                                : "androidx.credentials"
+                                        + ".BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON",
+                                responseJson);
+                        if (create) {
+                            Class<?> c = Class.forName(
+                                    "android.credentials"
+                                            + ".CreateCredentialResponse",
+                                    false, cl);
+                            response = c.getConstructor(
+                                    android.os.Bundle.class)
+                                    .newInstance(bundle);
+                        } else {
+                            Class<?> cred = Class.forName(
+                                    "android.credentials"
+                                            + ".PublicKeyCredential",
+                                    false, cl);
+                            Object credential = cred.getConstructor(
+                                    android.os.Bundle.class)
+                                    .newInstance(bundle);
+                            Class<?> resp = Class.forName(
+                                    "android.credentials"
+                                            + ".GetCredentialResponse",
+                                    false, cl);
+                            Class<?> credBase = Class.forName(
+                                    "android.credentials.Credential",
+                                    false, cl);
+                            response = resp.getConstructor(credBase)
+                                    .newInstance(credential);
+                        }
+                    } else if (create) {
                         Class<?> c = Class.forName(
                                 "androidx.credentials"
                                         + ".CreatePublicKeyCredentialResponse",
@@ -293,9 +389,23 @@ public class MainHook implements IXposedHookLoadPackage {
                 } catch (Throwable t) {
                     log((create ? "create" : "get") + " failed: " + t);
                     deliver(callback, executor, null,
-                            makeError(cl, create, String.valueOf(t)));
+                            makeError(cl, create, String.valueOf(t), platform));
                 }
             }).start();
+        }
+    }
+
+    private static class PlatformCreateHandler extends BaseHandler {
+        PlatformCreateHandler(ClassLoader cl) {
+            super(cl, true);
+            platform = true;
+        }
+    }
+
+    private static class PlatformGetHandler extends BaseHandler {
+        PlatformGetHandler(ClassLoader cl) {
+            super(cl, false);
+            platform = true;
         }
     }
 
