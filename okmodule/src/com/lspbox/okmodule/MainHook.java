@@ -164,14 +164,36 @@ public class MainHook implements IXposedHookLoadPackage {
             Object interceptor = Proxy.newProxyInstance(cl,
                     new Class<?>[]{interceptorCls},
                     new InterceptHandler(cl, rules));
-            Method add = findMethod(builder.getClass(),
-                    null, "okhttp3.Interceptor");
-            if (add == null) {
-                log("no add-interceptor method on builder");
-                return;
+            // Add to both interceptor lists (application + network)
+            // directly: the builder's add methods may be inlined away,
+            // and a later app interceptor must not undo the rewrite.
+            // The two ArrayList fields are interceptors and
+            // networkInterceptors.
+            int lists = 0;
+            for (Field f : allFields(builder.getClass())) {
+                if (f.getType() == java.util.ArrayList.class
+                        && !Modifier.isStatic(f.getModifiers())) {
+                    f.setAccessible(true);
+                    java.util.List<Object> list =
+                            (java.util.List<Object>) f.get(builder);
+                    if (list != null && !list.contains(interceptor)) {
+                        list.add(interceptor);
+                        lists++;
+                    }
+                }
             }
-            add.setAccessible(true);
-            add.invoke(builder, interceptor);
+            if (lists == 0) {
+                Method add = findMethod(builder.getClass(),
+                        null, "okhttp3.Interceptor");
+                if (add == null) {
+                    log("no add-interceptor method on builder");
+                    return;
+                }
+                add.setAccessible(true);
+                add.invoke(builder, interceptor);
+                lists = 1;
+            }
+            log("interceptor lists=" + lists);
             log("interceptor added via " + via + " (#"
                     + addedCount.incrementAndGet() + ")");
         } catch (Throwable t) {
