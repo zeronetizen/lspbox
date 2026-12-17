@@ -51,7 +51,7 @@ public class Loader implements IXposedHookLoadPackage {
     private static final File BODY_VERSION_FILE =
             new File(BASE_DIR, "body-version.txt");
     // Keep in sync with versions.json "body".
-    static final String BODY_VERSION = "0.17.1";
+    static final String BODY_VERSION = "0.17.2";
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {

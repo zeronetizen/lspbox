@@ -31,13 +31,5 @@ java -jar "$LSPATCH_JAR" -f -m build/lspbox-framework.apk \
   -k "$KEYSTORE" "$KS_PASS" "$ALIAS" "$KEY_PASS" \
   -o build/body build/gbox-patched.apk
 mv build/body/*-lspatched.apk build/lspbox-gbox.apk
-# LSPatch signs v2 only; some vendor installers reject that as a
-# missing developer certificate. Re-sign with v1+v2+v3 together.
-"$BT/zipalign" -f 4 build/lspbox-gbox.apk build/lspbox-gbox-aligned.apk
-"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:"$KS_PASS" \
-  --ks-key-alias "$ALIAS" --key-pass pass:"$KEY_PASS" \
-  --v1-signing-enabled true --v2-signing-enabled true \
-  --v3-signing-enabled true --min-sdk-version 21 \
-  --out build/lspbox-gbox.apk build/lspbox-gbox-aligned.apk
-"$BT/apksigner" verify -v --min-sdk-version 21 build/lspbox-gbox.apk
+"$BT/apksigner" verify build/lspbox-gbox.apk
 sha256sum build/lspbox-gbox.apk
