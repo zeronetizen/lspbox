@@ -403,7 +403,17 @@ public class MainHook implements IXposedHookLoadPackage {
                 Object body = getFieldByType(request,
                         "okhttp3.RequestBody");
                 if (body == null) {
-                    log("matched " + matched + " but no body");
+                    if (headerSet == null || set.length() > 0) {
+                        log("matched " + matched + " but no body");
+                        return request;
+                    }
+                    Object rebuiltH = rebuildRequest(request, null,
+                            headerSet);
+                    if (rebuiltH != null) {
+                        log("rewrote headers only matching " + matched
+                                + " url=" + urlStr);
+                        return rebuiltH;
+                    }
                     return request;
                 }
                 byte[] raw = readBodyBytes(body);
@@ -453,11 +463,49 @@ public class MainHook implements IXposedHookLoadPackage {
                         + " head=" + (phoneVal.length() >= 3
                                 ? phoneVal.substring(0, 3) : phoneVal)
                         + " region=" + json.optString("region", ""));
+                String masked = phoneVal.length() > 5
+                        ? phoneVal.substring(0, 3) + "****"
+                                + phoneVal.substring(
+                                        phoneVal.length() - 2)
+                        : phoneVal;
+                JSONObject shown = new JSONObject(json.toString());
+                if (shown.has("phone")) shown.put("phone", masked);
+                log("final url: " + urlStr);
+                log("final body: " + shown);
+                log("final headers: " + headerPairs(rebuilt));
                 return rebuilt;
             } catch (Throwable t) {
                 log("rewrite failed: " + t);
                 return request;
             }
+        }
+
+        private String headerPairs(Object request) {
+            try {
+                Object headers = getFieldByType(request,
+                        "okhttp3.Headers");
+                if (headers == null) return "none";
+                for (Field f : allFields(headers.getClass())) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(headers);
+                    if (v instanceof String[]) {
+                        String[] arr = (String[]) v;
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i + 1 < arr.length; i += 2) {
+                            if (sb.length() > 0) sb.append(", ");
+                            sb.append(arr[i]).append("=")
+                                    .append(arr[i + 1]);
+                        }
+                        return sb.toString();
+                    }
+                    if (v instanceof java.util.List) {
+                        return String.valueOf(v);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return "unknown";
         }
 
         private byte[] readBodyBytes(Object body) throws Exception {
