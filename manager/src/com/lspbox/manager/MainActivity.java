@@ -227,11 +227,55 @@ public class MainActivity extends Activity {
             e.scopeEdit.setHint("作用域包名，逗号分隔");
             e.scopeEdit.setText(e.scope);
             root.addView(e.scopeEdit);
+            Button pickScope = new Button(this);
+            pickScope.setText("勾选作用域应用");
+            pickScope.setOnClickListener(v -> showScopePicker(e));
+            root.addView(pickScope);
         }
         Button save = new Button(this);
         save.setText("保存配置");
         save.setOnClickListener(v -> saveConfig(entries));
         root.addView(save);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    private void showScopePicker(ModuleEntry entry) {
+        java.util.Set<String> selected = new java.util.HashSet<>();
+        for (String pkg : entry.scopeEdit.getText().toString().split(",")) {
+            String t = pkg.trim();
+            if (!t.isEmpty()) selected.add(t);
+        }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(48, 48, 48, 48);
+        List<CheckBox> boxes = new ArrayList<>();
+        for (PackageInfo pi : getPackageManager().getInstalledPackages(0)) {
+            ApplicationInfo ai = pi.applicationInfo;
+            if (ai == null) continue;
+            CheckBox box = new CheckBox(this);
+            box.setText(ai.loadLabel(getPackageManager())
+                    + " (" + pi.packageName + ")");
+            box.setTag(pi.packageName);
+            box.setChecked(selected.contains(pi.packageName));
+            boxes.add(box);
+            root.addView(box);
+        }
+        Button done = new Button(this);
+        done.setText("确定");
+        done.setOnClickListener(v -> {
+            StringBuilder sb = new StringBuilder();
+            for (CheckBox box : boxes) {
+                if (box.isChecked()) {
+                    if (sb.length() > 0) sb.append(",");
+                    sb.append(box.getTag());
+                }
+            }
+            entry.scopeEdit.setText(sb.toString());
+            showModules();
+        });
+        root.addView(done);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
