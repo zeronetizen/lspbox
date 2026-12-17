@@ -106,70 +106,136 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 }
             }
+            java.util.Set<String> classNames =
+                    new java.util.LinkedHashSet<>();
             for (String path : paths) {
-                dalvik.system.DexFile dex;
                 try {
-                    dex = new dalvik.system.DexFile(path);
+                    collectClassNames(path, classNames);
                 } catch (Throwable t) {
-                    log("dex open skipped " + path + ": " + t);
+                    log("dex read skipped " + path + ": " + t);
+                }
+            }
+            log("scan class names=" + classNames.size());
+            for (String name : classNames) {
+                String lower = name.toLowerCase();
+                if (!lower.contains("credential")
+                        || lower.contains("exception")) {
                     continue;
                 }
-                java.util.Enumeration<String> names = dex.entries();
-                while (names.hasMoreElements()) {
-                    String name = names.nextElement();
-                    String lower = name.toLowerCase();
-                    if (!lower.contains("credential")
-                            || lower.contains("exception")) {
-                        continue;
-                    }
-                    Class<?> candidate;
-                    try {
-                        candidate = Class.forName(name, false,
-                                lp.classLoader);
-                    } catch (Throwable t) {
-                        continue;
-                    }
-                    for (Method m : candidate.getDeclaredMethods()) {
-                        Class<?>[] params = m.getParameterTypes();
-                        if (params.length != 5) continue;
-                        boolean hasContext = false;
-                        boolean hasExecutor = false;
-                        boolean hasCallback = false;
-                        for (Class<?> param : params) {
-                            if (Context.class.isAssignableFrom(param)) {
-                                hasContext = true;
-                            }
-                            if (Executor.class.isAssignableFrom(param)) {
-                                hasExecutor = true;
-                            }
-                            if (findMethod(param, "onResult", 1) != null
-                                    && findMethod(param, "onError", 1)
-                                            != null) {
-                                hasCallback = true;
-                            }
-                        }
-                        if (!hasContext || !hasExecutor || !hasCallback) {
-                            continue;
-                        }
-                        String requestName = params[1].getName()
-                                .toLowerCase();
-                        boolean create = requestName.contains("create");
-                        boolean get = requestName.contains("get");
-                        log("candidate " + name + "." + m.getName()
-                                + " request=" + params[1].getName());
-                        if (!create && !get) continue;
-                        XposedBridge.hookMethod(m, create
-                                ? new CreateHandler(lp.classLoader)
-                                : new GetHandler(lp.classLoader));
-                        installed++;
-                    }
+                Class<?> candidate;
+                try {
+                    candidate = Class.forName(name, false,
+                            lp.classLoader);
+                } catch (Throwable t) {
+                    continue;
                 }
-                dex.close();
+                for (Method m : candidate.getDeclaredMethods()) {
+                    Class<?>[] params = m.getParameterTypes();
+                    if (params.length != 5) continue;
+                    boolean hasContext = false;
+                    boolean hasExecutor = false;
+                    boolean hasCallback = false;
+                    for (Class<?> param : params) {
+                        if (Context.class.isAssignableFrom(param)) {
+                            hasContext = true;
+                        }
+                        if (Executor.class.isAssignableFrom(param)) {
+                            hasExecutor = true;
+                        }
+                        if (findMethod(param, "onResult", 1) != null
+                                && findMethod(param, "onError", 1)
+                                        != null) {
+                            hasCallback = true;
+                        }
+                    }
+                    if (!hasContext || !hasExecutor || !hasCallback) {
+                        continue;
+                    }
+                    String requestName = params[1].getName()
+                            .toLowerCase();
+                    boolean create = requestName.contains("create");
+                    boolean get = requestName.contains("get");
+                    log("candidate " + name + "." + m.getName()
+                            + " request=" + params[1].getName());
+                    if (!create && !get) continue;
+                    XposedBridge.hookMethod(m, create
+                            ? new CreateHandler(lp.classLoader)
+                            : new GetHandler(lp.classLoader));
+                    installed++;
+                }
             }
         } catch (Throwable t) {
             log("signature scan failed: " + t);
         }
         return installed;
+    }
+
+
+    // Guest paths are virtualized for Java IO but not for native
+    // dex opening, so read dex bytes through ZipFile and pull
+    // class descriptors out of the string table.
+    private static void collectClassNames(String apkPath,
+            java.util.Set<String> out) throws Exception {
+        try (java.util.zip.ZipFile zip =
+                new java.util.zip.ZipFile(apkPath)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry>
+                    entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (!name.startsWith("classes")
+                        || !name.endsWith(".dex")) {
+                    continue;
+                }
+                java.io.ByteArrayOutputStream buffer =
+                        new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in =
+                        zip.getInputStream(entry)) {
+                    byte[] chunk = new byte[65536];
+                    int n;
+                    while ((n = in.read(chunk)) > 0) {
+                        buffer.write(chunk, 0, n);
+                    }
+                }
+                parseDexStrings(buffer.toByteArray(), out);
+            }
+        }
+    }
+
+    private static int u32(byte[] data, int offset) {
+        return (data[offset] & 0xff)
+                | ((data[offset + 1] & 0xff) << 8)
+                | ((data[offset + 2] & 0xff) << 16)
+                | ((data[offset + 3] & 0xff) << 24);
+    }
+
+    private static void parseDexStrings(byte[] dex,
+            java.util.Set<String> out) {
+        if (dex.length < 112) return;
+        int stringCount = u32(dex, 56);
+        int stringIdsOffset = u32(dex, 60);
+        for (int i = 0; i < stringCount; i++) {
+            int offset = u32(dex, stringIdsOffset + i * 4);
+            // uleb128 length, then MUTF-8 bytes
+            int pos = offset;
+            int shift = 0;
+            while (pos < dex.length) {
+                int b = dex[pos++] & 0xff;
+                shift += 7;
+                if ((b & 0x80) == 0) break;
+                if (shift > 28) break;
+            }
+            int start = pos;
+            while (pos < dex.length && dex[pos] != 0) pos++;
+            if (pos - start < 3) continue;
+            String text = new String(dex, start, pos - start,
+                    java.nio.charset.StandardCharsets.UTF_8);
+            if (text.startsWith("L") && text.endsWith(";")
+                    && text.toLowerCase().contains("credential")) {
+                out.add(text.substring(1, text.length() - 1)
+                        .replace('/', '.'));
+            }
+        }
     }
 
     private static String findJson(Object request) {
