@@ -21,6 +21,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
+import java.io.RandomAccessFile;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.InputStream;
@@ -334,37 +336,100 @@ public class MainActivity extends Activity {
     }
 
     private File download(String url, String fileName) throws Exception {
-        HttpURLConnection conn = open(url);
         File dir = new File("/sdcard/lspbox/updates");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         File out = dir.isDirectory() ? new File(dir, fileName)
                 : new File(getCacheDir(), fileName);
+        long total = probeLength(url);
+        if (total > 1024 * 1024) {
+            downloadParallel(url, out, total, fileName);
+        } else {
+            downloadSingle(url, out, total, fileName);
+        }
+        return out;
+    }
+
+    private long probeLength(String url) {
+        try {
+            HttpURLConnection conn = open(url);
+            long len = conn.getContentLengthLong();
+            conn.disconnect();
+            return len;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private void downloadParallel(String url, File out, long total,
+                                  String fileName) throws Exception {
+        int threads = 4;
+        long chunk = (total + threads - 1) / threads;
+        AtomicLong done = new AtomicLong(0);
+        Exception[] errors = new Exception[threads];
+        Thread[] workers = new Thread[threads];
+        try (RandomAccessFile raf = new RandomAccessFile(out, "rw")) {
+            raf.setLength(total);
+        }
+        for (int i = 0; i < threads; i++) {
+            final int idx = i;
+            final long start = i * chunk;
+            final long end = Math.min(total - 1, start + chunk - 1);
+            workers[i] = new Thread(() -> {
+                try {
+                    HttpURLConnection conn = (HttpURLConnection)
+                            new URL(url).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestProperty("User-Agent", "lspbox-manager");
+                    conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
+                    int code = conn.getResponseCode();
+                    if (code != 206) throw new Exception("HTTP " + code);
+                    try (InputStream in = conn.getInputStream();
+                         RandomAccessFile raf = new RandomAccessFile(out, "rw")) {
+                        raf.seek(start);
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            raf.write(buf, 0, n);
+                            long d = done.addAndGet(n);
+                            setStatus("正在下载 " + fileName + "："
+                                    + (d * 100 / total) + "% (" + (d / 1024)
+                                    + "/" + (total / 1024) + " KB)");
+                        }
+                    } finally {
+                        conn.disconnect();
+                    }
+                } catch (Exception e) {
+                    errors[idx] = e;
+                }
+            });
+            workers[i].start();
+        }
+        for (Thread t : workers) t.join();
+        for (Exception e : errors) if (e != null) throw e;
+    }
+
+    private void downloadSingle(String url, File out, long total,
+                                String fileName) throws Exception {
+        HttpURLConnection conn = open(url);
         try (InputStream in = conn.getInputStream();
              FileOutputStream fos = new FileOutputStream(out)) {
             byte[] buf = new byte[64 * 1024];
             int n;
-            long total = conn.getContentLengthLong();
             long done = 0;
-            int lastPct = -1;
             while ((n = in.read(buf)) > 0) {
                 fos.write(buf, 0, n);
                 done += n;
                 if (total > 0) {
-                    int pct = (int) (done * 100 / total);
-                    if (pct != lastPct) {
-                        lastPct = pct;
-                        setStatus("正在下载 " + fileName + "：" + pct + "% ("
-                                + (done / 1024) + "/" + (total / 1024) + " KB)");
-                    }
-                } else {
-                    setStatus("正在下载 " + fileName + "：" + (done / 1024) + " KB");
+                    setStatus("正在下载 " + fileName + "："
+                            + (done * 100 / total) + "% (" + (done / 1024)
+                            + "/" + (total / 1024) + " KB)");
                 }
             }
         } finally {
             conn.disconnect();
         }
-        return out;
     }
 
     private HttpURLConnection open(String url) throws Exception {
