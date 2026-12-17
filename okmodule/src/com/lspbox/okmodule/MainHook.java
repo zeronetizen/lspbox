@@ -236,6 +236,12 @@ public class MainHook implements IXposedHookLoadPackage {
         @Override
         public Object invoke(Object proxy, Method method, Object[] args)
                 throws Throwable {
+            String name = method.getName();
+            if ("equals".equals(name)) return proxy == args[0];
+            if ("hashCode".equals(name)) {
+                return System.identityHashCode(proxy);
+            }
+            if ("toString".equals(name)) return "LSPBoxInterceptor";
             Object chain = args[0];
             Method requestM = findMethod(chain.getClass(),
                     "okhttp3.Request");
