@@ -79,7 +79,7 @@ jobs:
         run: |
           set -e
           curl -fL -o build/gbox-base.apk "$GBOX_BASE_URL"
-          echo "e85af25136233ace68f6c03c08d7579b0ad495475b6b3ee0e42f4669f2d8e1ba  build/gbox-base.apk" | sha256sum -c -
+          echo "555c7a49fb10429b6536d48707d908a0bde0d8c9569ea5c86a15e99ef976a14d  build/gbox-base.apk" | sha256sum -c -
           curl -fL -o build/lspatch.jar \
             https://github.com/JingMatrix/LSPatch/releases/download/v1.0/lspatch-v1.0-455-release.jar
           echo "$KEYSTORE_B64" | base64 -d > build/signing.keystore
