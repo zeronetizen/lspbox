@@ -87,6 +87,51 @@ public class MainHook implements IXposedHookLoadPackage {
             installed = scanBySignature(lp);
         }
         log("installed in " + lp.packageName + " handlers=" + installed);
+        installAvailabilityAnswers();
+    }
+
+    // Apps often pre-check device lock and biometric availability
+    // before calling the credential entry; in a container those
+    // checks fail and the call never happens. Answer them as
+    // available so the request reaches the handler above.
+    private void installAvailabilityAnswers() {
+        try {
+            Class<?> keyguard = Class.forName(
+                    "android.app.KeyguardManager");
+            for (String name : new String[]{"isDeviceSecure",
+                    "isKeyguardSecure"}) {
+                try {
+                    XposedBridge.hookMethod(
+                            keyguard.getMethod(name),
+                            new XC_MethodHook() {
+                                @Override
+                                protected void beforeHookedMethod(
+                                        MethodHookParam param) {
+                                    param.setResult(Boolean.TRUE);
+                                }
+                            });
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> biometric = Class.forName(
+                    "android.hardware.biometrics.BiometricManager");
+            for (Method m : biometric.getDeclaredMethods()) {
+                if (m.getName().equals("canAuthenticate")) {
+                    XposedBridge.hookMethod(m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(
+                                MethodHookParam param) {
+                            param.setResult(0);
+                        }
+                    });
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        log("availability answers installed");
     }
 
     // Library entry classes may be renamed by the app shrinker.
