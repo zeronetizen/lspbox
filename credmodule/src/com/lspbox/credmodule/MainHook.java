@@ -404,7 +404,8 @@ public class MainHook implements IXposedHookLoadPackage {
                                     origin(ctx))
                             : WebAuthnCore.assertEntry(ctx, options,
                                     origin(ctx));
-                    Object response;
+                    Object response = null;
+                    try {
                     if (platform) {
                         android.os.Bundle bundle =
                                 new android.os.Bundle();
@@ -465,6 +466,13 @@ public class MainHook implements IXposedHookLoadPackage {
                         response = resp.getConstructor(credBase)
                                 .newInstance(credential);
                     }
+                    } catch (Throwable namedFailure) {
+                        log("named response build failed: "
+                                + namedFailure);
+                    }
+                    if (response == null) {
+                        response = buildByShape(callback, responseJson);
+                    }
                     log((create ? "create" : "get") + " completed");
                     deliver(callback, executor, response, null);
                 } catch (Throwable t) {
@@ -474,6 +482,55 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }).start();
         }
+    }
+
+    // Response classes may also be renamed. The callback result
+    // type names the response class; build it by constructor shape.
+    private static Object buildByShape(Object callback,
+                                       String responseJson)
+            throws Exception {
+        Method onResult = findMethod(callback.getClass(), "onResult", 1);
+        Class<?> responseClass = onResult.getParameterTypes()[0];
+        log("building response by shape: " + responseClass.getName());
+        try {
+            return responseClass.getConstructor(String.class)
+                    .newInstance(responseJson);
+        } catch (Throwable ignored) {
+        }
+        for (java.lang.reflect.Constructor<?> ctor
+                : responseClass.getDeclaredConstructors()) {
+            Class<?>[] params = ctor.getParameterTypes();
+            if (params.length != 1) continue;
+            Class<?> inner = params[0];
+            try {
+                Object credential = inner.getConstructor(String.class)
+                        .newInstance(responseJson);
+                ctor.setAccessible(true);
+                return ctor.newInstance(credential);
+            } catch (Throwable ignored) {
+            }
+            // Inner type may be abstract with a concrete subclass
+            // nearby; scan its package siblings is not possible, so
+            // try a Bundle constructor shape next.
+            try {
+                android.os.Bundle bundle = new android.os.Bundle();
+                bundle.putString("androidx.credentials"
+                        + ".BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON",
+                        responseJson);
+                bundle.putString("androidx.credentials"
+                        + ".BUNDLE_KEY_REGISTRATION_RESPONSE_JSON",
+                        responseJson);
+                Object credential = inner
+                        .getConstructor(android.os.Bundle.class)
+                        .newInstance(bundle);
+                ctor.setAccessible(true);
+                return ctor.newInstance(credential);
+            } catch (Throwable ignored) {
+            }
+        }
+        throw new IllegalStateException(
+                "no response constructor shape for "
+                        + responseClass.getName());
     }
 
     private static class PlatformCreateHandler extends BaseHandler {
