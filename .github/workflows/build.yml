@@ -70,24 +70,23 @@ jobs:
           path: build/lspbox-manager.apk
 
       - name: Build GBox body APK
-        if: vars.GBOX_BASE_URL != ''
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.SIGNING_KEYSTORE_PASS }}
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
-          GBOX_BASE_URL: ${{ vars.GBOX_BASE_URL }}
+          GBOX_BASE_URL: ${{ vars.GBOX_BASE_URL || 'https://agile-files.gboxlab.com/GBox-1.8.5.00-1080500-7973039-website.apk' }}
         run: |
           set -e
-          curl -L -o build/gbox-base.apk "$GBOX_BASE_URL"
-          curl -L -o build/lspatch.jar \
+          curl -fL -o build/gbox-base.apk "$GBOX_BASE_URL"
+          echo "e85af25136233ace68f6c03c08d7579b0ad495475b6b3ee0e42f4669f2d8e1ba  build/gbox-base.apk" | sha256sum -c -
+          curl -fL -o build/lspatch.jar \
             https://github.com/JingMatrix/LSPatch/releases/download/v1.0/lspatch-v1.0-455-release.jar
           echo "$KEYSTORE_B64" | base64 -d > build/signing.keystore
           bash scripts/build-body.sh build/gbox-base.apk build/lspatch.jar \
             build/signing.keystore "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEY_PASS"
 
       - name: Upload body artifact
-        if: vars.GBOX_BASE_URL != ''
         uses: actions/upload-artifact@v4
         with:
           name: lspbox-gbox
