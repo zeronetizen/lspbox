@@ -176,16 +176,15 @@ public class MainHook implements IXposedHookLoadPackage {
                 } catch (Throwable ignored) {
                 }
                 for (Method m : methods) {
-                    if (methods.length <= 4
-                            && java.lang.reflect.Modifier.isStatic(
+                    if (java.lang.reflect.Modifier.isStatic(
                             m.getModifiers())
                             && m.getParameterTypes().length == 4
-                            && m.getParameterTypes()[0] == candidate
                             && Context.class.isAssignableFrom(
                                     m.getParameterTypes()[1])
                             && m.getParameterTypes()[3].getName()
                                     .contains("Continuation")
-                            && m.getReturnType() == Object.class) {
+                            && m.getReturnType() == Object.class
+                            && requestLike(m.getParameterTypes()[2])) {
                         log("entry candidate " + name + "."
                                 + m.getName() + " request="
                                 + m.getParameterTypes()[2].getName());
@@ -674,6 +673,28 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
+
+
+    // Create requests carry a JSON string field; get requests
+    // carry a list of options. Both sit next to bundle fields.
+    private static boolean requestLike(Class<?> type) {
+        boolean hasString = false;
+        boolean hasList = false;
+        boolean hasBundle = false;
+        for (Class<?> c = type; c != null && c != Object.class;
+                c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (f.getType() == String.class) hasString = true;
+                if (List.class.isAssignableFrom(f.getType())) {
+                    hasList = true;
+                }
+                if (f.getType() == android.os.Bundle.class) {
+                    hasBundle = true;
+                }
+            }
+        }
+        return hasBundle && (hasString || hasList);
+    }
 
     // Entry-level handler for the suspend create/get functions.
     // Some environments never reach the provider implementations,
