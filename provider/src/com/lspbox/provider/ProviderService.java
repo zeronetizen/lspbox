@@ -3,6 +3,11 @@ package com.lspbox.provider;
 import android.credentials.ClearCredentialStateException;
 import android.credentials.CreateCredentialException;
 import android.credentials.GetCredentialException;
+import android.app.PendingIntent;
+import android.app.slice.Slice;
+import android.app.slice.SliceSpec;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.CancellationSignal;
 import android.os.OutcomeReceiver;
 import android.service.credentials.BeginCreateCredentialRequest;
@@ -10,6 +15,8 @@ import android.service.credentials.BeginCreateCredentialResponse;
 import android.service.credentials.BeginGetCredentialRequest;
 import android.service.credentials.BeginGetCredentialResponse;
 import android.service.credentials.ClearCredentialStateRequest;
+import android.service.credentials.CreateEntry;
+import android.service.credentials.CredentialEntry;
 import android.service.credentials.CredentialProviderService;
 import android.util.Log;
 
@@ -42,7 +49,11 @@ public class ProviderService extends CredentialProviderService {
                     GetCredentialException> callback) {
         log("PROVIDER begin get options="
                 + request.getBeginGetCredentialOptions().size());
-        callback.onResult(new BeginGetCredentialResponse());
+        BeginGetCredentialResponse.Builder builder =
+                new BeginGetCredentialResponse.Builder();
+        builder.addCredentialEntry(new CredentialEntry(
+                ProviderActivity.TYPE_PUBLIC_KEY, entrySlice("get")));
+        callback.onResult(builder.build());
     }
 
     @Override
@@ -52,7 +63,10 @@ public class ProviderService extends CredentialProviderService {
             OutcomeReceiver<BeginCreateCredentialResponse,
                     CreateCredentialException> callback) {
         log("PROVIDER begin create type=" + request.getType());
-        callback.onResult(new BeginCreateCredentialResponse());
+        BeginCreateCredentialResponse.Builder builder =
+                new BeginCreateCredentialResponse.Builder();
+        builder.addCreateEntry(new CreateEntry(entrySlice("create")));
+        callback.onResult(builder.build());
     }
 
     @Override
@@ -62,6 +76,26 @@ public class ProviderService extends CredentialProviderService {
             OutcomeReceiver<Void, ClearCredentialStateException> callback) {
         log("PROVIDER clear state");
         callback.onResult(null);
+    }
+
+    private Slice entrySlice(String kind) {
+        Intent intent = new Intent(this, ProviderActivity.class);
+        intent.setAction("com.lspbox.provider." + kind);
+        PendingIntent pending = PendingIntent.getActivity(this,
+                kind.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_MUTABLE);
+        return new Slice.Builder(
+                Uri.parse("content://com.lspbox.provider/" + kind),
+                new SliceSpec("androidx.credentials.provider", 1))
+                .addAction(pending, new Slice.Builder(
+                        Uri.parse("content://com.lspbox.provider/"
+                                + kind + "/action"),
+                        new SliceSpec("androidx.credentials.provider", 1))
+                        .addText("LSPBox Provider", null, null)
+                        .build(), null)
+                .addText("LSPBox Provider", null, null)
+                .build();
     }
 
     static synchronized void log(String msg) {
