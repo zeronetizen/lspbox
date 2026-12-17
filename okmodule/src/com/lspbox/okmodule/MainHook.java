@@ -12,17 +12,23 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileWriter;
 import java.io.InputStreamReader;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
@@ -31,9 +37,15 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  * Rules file: /sdcard/lspbox/okhttp-rules.json
  * {"rules":[{"urlContains":"/path","set":{"field":"value"}}]}
  * For matching requests with a JSON body, sets the given top-level fields.
+ *
+ * Member lookup is by signature, not name: R8-renamed apps keep OkHttp
+ * class names but rename methods/fields to single letters, so name-based
+ * lookup (build/addInterceptor/url/body/...) fails there. Signatures are
+ * stable across renamed and unrenamed builds.
  */
 public class MainHook implements IXposedHookLoadPackage {
     private static final String TAG = "LSPBoxOk";
+    private static volatile boolean installed;
     private JSONArray rules;
 
     @Override
@@ -45,7 +57,7 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         // At load-package time the given class loader may not see the
         // app dex yet (container stub loader). Try it and the thread
-        // context loader now; if neither sees OkHttp, defer to
+        // context loader now; if neither works, defer to
         // Application.attach, where the real app class loader exists.
         if (tryInstall(lpparam.classLoader, lpparam.packageName)) return;
         ClassLoader tccl = Thread.currentThread().getContextClassLoader();
@@ -62,20 +74,24 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-
-    private static volatile boolean installed;
-
     boolean tryInstall(ClassLoader cl, String pkg) {
-        if (installed || cl == null) return installed;
+        if (installed) return true;
+        if (cl == null) return false;
         try {
             Class<?> builderCls = XposedHelpers.findClass(
                     "okhttp3.OkHttpClient$Builder", cl);
-            XposedHelpers.findAndHookMethod(builderCls, "build",
-                    new BuildHook(cl, rules));
+            Method build = findMethod(builderCls, "okhttp3.OkHttpClient");
+            if (build == null) {
+                log("no builder build method in " + pkg);
+                return false;
+            }
+            XposedBridge.hookMethod(build, new BuildHook(cl, rules));
             installed = true;
-            log("okhttp builder hooked in " + pkg);
+            log("okhttp builder hooked in " + pkg
+                    + " via " + build.getName() + "()");
             return true;
         } catch (Throwable t) {
+            log("install failed in " + pkg + ": " + t);
             return false;
         }
     }
@@ -105,36 +121,6 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    static void log(String msg) {
-        Log.i(TAG, msg);
-        try {
-            File dir = new File("/sdcard/lspbox");
-            //noinspection ResultOfMethodCallIgnored
-            dir.mkdirs();
-            String ts = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
-                    .format(new Date());
-            try (FileWriter w = new FileWriter(new File(dir, "log.txt"), true)) {
-                w.write(ts + " OK " + msg + "\n");
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private JSONArray readRules() {
-        File f = new File("/sdcard/lspbox/okhttp-rules.json");
-        if (!f.isFile()) return null;
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                new FileInputStream(f), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line);
-            return new JSONObject(sb.toString()).optJSONArray("rules");
-        } catch (Throwable t) {
-            log("read rules failed: " + t);
-            return null;
-        }
-    }
-
     static class BuildHook extends XC_MethodHook {
         private final ClassLoader cl;
         private final JSONArray rules;
@@ -152,8 +138,13 @@ public class MainHook implements IXposedHookLoadPackage {
                 Object interceptor = Proxy.newProxyInstance(cl,
                         new Class<?>[]{interceptorCls},
                         new InterceptHandler(cl, rules));
-                Method add = param.thisObject.getClass().getMethod(
-                        "addInterceptor", interceptorCls);
+                Method add = findMethod(param.thisObject.getClass(),
+                        null, "okhttp3.Interceptor");
+                if (add == null) {
+                    log("no add-interceptor method on builder");
+                    return;
+                }
+                add.setAccessible(true);
                 add.invoke(param.thisObject, interceptor);
             } catch (Throwable t) {
                 log("add interceptor failed: " + t);
@@ -174,63 +165,323 @@ public class MainHook implements IXposedHookLoadPackage {
         public Object invoke(Object proxy, Method method, Object[] args)
                 throws Throwable {
             Object chain = args[0];
-            Object request = chain.getClass().getMethod("request").invoke(chain);
+            Method requestM = findMethod(chain.getClass(),
+                    "okhttp3.Request");
+            Object request = requestM.invoke(chain);
             Object newRequest = maybeRewrite(request);
-            Method proceed = chain.getClass().getMethod("proceed",
-                    XposedHelpers.findClass("okhttp3.Request", cl));
+            Method proceed = findMethod(chain.getClass(),
+                    "okhttp3.Response", "okhttp3.Request");
             return proceed.invoke(chain, newRequest);
         }
 
         private Object maybeRewrite(Object request) {
             try {
-                Object url = request.getClass().getMethod("url").invoke(request);
+                Object url = getFieldByType(request, "okhttp3.HttpUrl");
                 String urlStr = String.valueOf(url);
                 JSONObject set = null;
+                String matched = null;
                 for (int i = 0; i < rules.length(); i++) {
                     JSONObject rule = rules.optJSONObject(i);
                     if (rule == null) continue;
-                    if (urlStr.contains(rule.optString("urlContains", "\0"))) {
+                    String needle = rule.optString("urlContains", "\0");
+                    if (urlStr.contains(needle)) {
                         set = rule.optJSONObject("set");
+                        matched = needle;
                         break;
                     }
                 }
                 if (set == null) return request;
-                Object body = request.getClass().getMethod("body").invoke(request);
-                if (body == null) return request;
-                Class<?> bufferCls = XposedHelpers.findClass("okio.Buffer", cl);
-                Object buffer = bufferCls.newInstance();
-                body.getClass().getMethod("writeTo",
-                        XposedHelpers.findClass("okio.BufferedSink", cl))
-                        .invoke(body, buffer);
-                String text = (String) bufferCls.getMethod("readUtf8")
-                        .invoke(buffer);
-                JSONObject json = new JSONObject(text);
+                Object body = getFieldByType(request,
+                        "okhttp3.RequestBody");
+                if (body == null) {
+                    log("matched " + matched + " but no body");
+                    return request;
+                }
+                byte[] raw = readBodyBytes(body);
+                if (raw == null) {
+                    log("matched " + matched + " but body bytes not found"
+                            + " in " + body.getClass().getName());
+                    return request;
+                }
+                JSONObject json = new JSONObject(
+                        new String(raw, StandardCharsets.UTF_8));
                 Iterator<String> keys = set.keys();
                 while (keys.hasNext()) {
                     String k = keys.next();
                     json.put(k, set.get(k));
                 }
-                Object mediaType = body.getClass().getMethod("contentType")
-                        .invoke(body);
-                Class<?> requestBodyCls = XposedHelpers.findClass(
-                        "okhttp3.RequestBody", cl);
-                Object newBody = requestBodyCls.getMethod("create",
-                        XposedHelpers.findClass("okhttp3.MediaType", cl),
-                        String.class).invoke(null, mediaType, json.toString());
-                Object builder = request.getClass().getMethod("newBuilder")
-                        .invoke(request);
-                String httpMethod = (String) request.getClass()
-                        .getMethod("method").invoke(request);
-                builder.getClass().getMethod("method", String.class,
-                        requestBodyCls).invoke(builder, httpMethod, newBody);
-                Object rebuilt = builder.getClass().getMethod("build")
-                        .invoke(builder);
-                log("rewrote request " + urlStr);
+                byte[] newRaw = json.toString()
+                        .getBytes(StandardCharsets.UTF_8);
+                Object mediaType = mediaTypeOf(body);
+                Object newBody = newBody(mediaType, newRaw, body);
+                if (newBody == null) {
+                    log("matched " + matched + " but cannot build body");
+                    return request;
+                }
+                Object rebuilt = rebuildRequest(request, newBody);
+                if (rebuilt == null) {
+                    log("matched " + matched + " but cannot rebuild");
+                    return request;
+                }
+                log("rewrote request matching " + matched);
                 return rebuilt;
             } catch (Throwable t) {
-                log("rewrite failed, pass through: " + t);
+                log("rewrite failed: " + t);
                 return request;
             }
+        }
+
+        private byte[] readBodyBytes(Object body) throws Exception {
+            for (Field f : allFields(body.getClass())) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                f.setAccessible(true);
+                Object v = f.get(body);
+                if (v instanceof byte[]) return (byte[]) v;
+                if (v instanceof String
+                        && ((String) v).trim().startsWith("{")) {
+                    return ((String) v).getBytes(StandardCharsets.UTF_8);
+                }
+            }
+            // One level in: e.g. a ByteString holder field.
+            for (Field f : allFields(body.getClass())) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                f.setAccessible(true);
+                Object v = f.get(body);
+                if (v == null || v instanceof String
+                        || v.getClass().getName().startsWith("okhttp3.")) {
+                    continue;
+                }
+                for (Field inner : allFields(v.getClass())) {
+                    if (Modifier.isStatic(inner.getModifiers())) continue;
+                    inner.setAccessible(true);
+                    Object iv = inner.get(v);
+                    if (iv instanceof byte[]) return (byte[]) iv;
+                }
+            }
+            return null;
+        }
+
+        private Object mediaTypeOf(Object body) {
+            try {
+                Method m = findMethod(body.getClass(),
+                        "okhttp3.MediaType");
+                if (m != null) return m.invoke(body);
+            } catch (Throwable ignored) {
+            }
+            try {
+                return getFieldByType(body, "okhttp3.MediaType");
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        private Object newBody(Object mediaType, byte[] raw, Object oldBody)
+                throws Exception {
+            // Companion factory: static method taking byte[] + MediaType
+            // and returning a RequestBody.
+            try {
+                Class<?> companion = XposedHelpers.findClass(
+                        "okhttp3.RequestBody$Companion", cl);
+                for (Method m : companion.getDeclaredMethods()) {
+                    if (!Modifier.isStatic(m.getModifiers())) continue;
+                    if (!isRequestBodyType(m.getReturnType())) continue;
+                    Object[] callArgs = argsFor(m.getParameterTypes(),
+                            mediaType, raw);
+                    if (callArgs == null) continue;
+                    m.setAccessible(true);
+                    Object made = m.invoke(null, callArgs);
+                    if (made != null) return made;
+                }
+            } catch (Throwable ignored) {
+            }
+            // Anonymous toRequestBody implementation constructor.
+            for (String name : new String[]{
+                    "okhttp3.RequestBody$Companion$toRequestBody$3",
+                    "okhttp3.RequestBody$Companion$toRequestBody$1",
+                    "okhttp3.RequestBody$Companion$toRequestBody$2"}) {
+                try {
+                    Class<?> cls = XposedHelpers.findClass(name, cl);
+                    for (Constructor<?> c : cls.getDeclaredConstructors()) {
+                        Object[] callArgs = argsFor(c.getParameterTypes(),
+                                mediaType, raw);
+                        if (callArgs == null) continue;
+                        c.setAccessible(true);
+                        return c.newInstance(callArgs);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            // Last resort: mutate the original body's byte[] field.
+            for (Field f : allFields(oldBody.getClass())) {
+                if (f.getType() == byte[].class
+                        && !Modifier.isStatic(f.getModifiers())) {
+                    if (setFieldForce(oldBody, f, raw)) return oldBody;
+                }
+            }
+            return null;
+        }
+
+        private boolean isRequestBodyType(Class<?> t) {
+            for (Class<?> c = t; c != null; c = c.getSuperclass()) {
+                if (c.getName().equals("okhttp3.RequestBody")) return true;
+            }
+            return false;
+        }
+
+        private Object[] argsFor(Class<?>[] types, Object mediaType,
+                                 byte[] raw) {
+            boolean hasBytes = false;
+            Object[] out = new Object[types.length];
+            for (int i = 0; i < types.length; i++) {
+                String tn = types[i].getName();
+                if (types[i] == byte[].class) {
+                    out[i] = raw;
+                    hasBytes = true;
+                } else if (tn.equals("okhttp3.MediaType")) {
+                    out[i] = mediaType;
+                } else if (types[i] == int.class
+                        || types[i] == Integer.class) {
+                    out[i] = raw.length;
+                } else if (types[i] == long.class
+                        || types[i] == Long.class) {
+                    out[i] = (long) raw.length;
+                } else if (types[i] == String.class) {
+                    out[i] = new String(raw, StandardCharsets.UTF_8);
+                } else {
+                    return null;
+                }
+            }
+            return hasBytes ? out : null;
+        }
+
+        private Object rebuildRequest(Object request, Object newBody)
+                throws Exception {
+            Method newBuilder = findMethod(request.getClass(),
+                    "okhttp3.Request$Builder");
+            if (newBuilder == null) return null;
+            Object builder = newBuilder.invoke(request);
+            Field bodyField = fieldByType(builder.getClass(),
+                    "okhttp3.RequestBody");
+            if (bodyField == null) return null;
+            bodyField.setAccessible(true);
+            bodyField.set(builder, newBody);
+            Method build = findMethod(builder.getClass(),
+                    "okhttp3.Request");
+            if (build == null) return null;
+            return build.invoke(builder);
+        }
+    }
+
+    // ---- signature-based member lookup helpers ----
+
+    static Method findMethod(Class<?> cls, String returnTypeName,
+                             String... paramTypeNames) {
+        for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (matches(m, returnTypeName, paramTypeNames)) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+            for (Class<?> iface : c.getInterfaces()) {
+                Method m = findMethod(iface, returnTypeName,
+                        paramTypeNames);
+                if (m != null) return m;
+            }
+        }
+        return null;
+    }
+
+    private static boolean matches(Method m, String returnTypeName,
+                                   String[] paramTypeNames) {
+        if (returnTypeName != null
+                && !m.getReturnType().getName().equals(returnTypeName)) {
+            return false;
+        }
+        Class<?>[] params = m.getParameterTypes();
+        if (params.length != paramTypeNames.length) return false;
+        for (int i = 0; i < params.length; i++) {
+            if (!params[i].getName().equals(paramTypeNames[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static List<Field> allFields(Class<?> cls) {
+        List<Field> out = new ArrayList<>();
+        for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) out.add(f);
+        }
+        return out;
+    }
+
+    static Field fieldByType(Class<?> cls, String typeName) {
+        for (Field f : allFields(cls)) {
+            if (f.getType().getName().equals(typeName)) return f;
+        }
+        return null;
+    }
+
+    static Object getFieldByType(Object obj, String typeName)
+            throws Exception {
+        Field f = fieldByType(obj.getClass(), typeName);
+        if (f == null) return null;
+        f.setAccessible(true);
+        return f.get(obj);
+    }
+
+    static boolean setFieldForce(Object obj, Field f, Object value) {
+        try {
+            f.setAccessible(true);
+            f.set(obj, value);
+            return true;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
+            Field theUnsafe = unsafeCls.getDeclaredField("theUnsafe");
+            theUnsafe.setAccessible(true);
+            Object unsafe = theUnsafe.get(null);
+            long offset = (Long) unsafeCls
+                    .getMethod("objectFieldOffset", Field.class)
+                    .invoke(unsafe, f);
+            unsafeCls.getMethod("putObject", Object.class, long.class,
+                    Object.class).invoke(unsafe, obj, offset, value);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static void log(String msg) {
+        Log.i(TAG, msg);
+        try {
+            File dir = new File("/sdcard/lspbox");
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            String ts = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date());
+            try (FileWriter w = new FileWriter(new File(dir, "log.txt"),
+                    true)) {
+                w.write(ts + " OK " + msg + "\n");
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private JSONArray readRules() {
+        File f = new File("/sdcard/lspbox/okhttp-rules.json");
+        if (!f.isFile()) return null;
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new FileInputStream(f), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            return new JSONObject(sb.toString()).optJSONArray("rules");
+        } catch (Throwable t) {
+            log("read rules failed: " + t);
+            return null;
         }
     }
 }
