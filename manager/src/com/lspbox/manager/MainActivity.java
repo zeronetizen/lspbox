@@ -1,17 +1,198 @@
 package com.lspbox.manager;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
 public class MainActivity extends Activity {
+    private static final String RELEASES_URL =
+            "https://api.github.com/repos/zeronetizen/lspbox/releases/latest";
+
+    private TextView status;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        TextView tv = new TextView(this);
-        tv.setText("LSPBox Manager 0.1.0\n模块列表 / 启用开关 / 作用域 / 检查更新（待实现）");
-        tv.setTextSize(18);
-        tv.setPadding(48, 48, 48, 48);
-        setContentView(tv);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(48, 48, 48, 48);
+
+        TextView title = new TextView(this);
+        title.setText("LSPBox Manager " + currentVersion());
+        title.setTextSize(20);
+        root.addView(title);
+
+        status = new TextView(this);
+        status.setText("模块列表 / 启用开关 / 作用域（待实现）");
+        status.setTextSize(16);
+        status.setPadding(0, 32, 0, 32);
+        root.addView(status);
+
+        Button update = new Button(this);
+        update.setText("检查更新");
+        update.setOnClickListener(v -> checkUpdate());
+        root.addView(update);
+
+        setContentView(root);
+    }
+
+    private String currentVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "0.0.0";
+        }
+    }
+
+    private void setStatus(String text) {
+        runOnUiThread(() -> status.setText(text));
+    }
+
+    private void checkUpdate() {
+        setStatus("正在检查更新…");
+        new Thread(() -> {
+            try {
+                JSONObject release = new JSONObject(fetchText(RELEASES_URL));
+                String tag = release.optString("tag_name", "");
+                String latest = tag.startsWith("v") ? tag.substring(1) : tag;
+                if (latest.isEmpty() || compareVersion(latest, currentVersion()) <= 0) {
+                    setStatus("已是最新版（当前 " + currentVersion()
+                            + (latest.isEmpty() ? "" : "，最新 " + latest) + "）");
+                    return;
+                }
+                String apkUrl = findApkUrl(release.optJSONArray("assets"));
+                if (apkUrl == null) {
+                    setStatus("发现新版 " + latest + "，但 Release 里没有 APK");
+                    return;
+                }
+                setStatus("发现新版 " + latest + "，正在下载…");
+                File apk = download(apkUrl, "lspbox-manager-" + latest + ".apk");
+                setStatus("下载完成，正在拉起安装…");
+                install(apk);
+            } catch (Exception e) {
+                setStatus("检查更新失败：" + e.getMessage());
+            }
+        }).start();
+    }
+
+    private String findApkUrl(JSONArray assets) {
+        if (assets == null) {
+            return null;
+        }
+        String fallback = null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) {
+                continue;
+            }
+            String name = asset.optString("name", "");
+            String url = asset.optString("browser_download_url", "");
+            if (name.endsWith(".apk") && !url.isEmpty()) {
+                if (name.contains("manager")) {
+                    return url;
+                }
+                fallback = url;
+            }
+        }
+        return fallback;
+    }
+
+    private String fetchText(String url) throws Exception {
+        HttpURLConnection conn = open(url);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                conn.getInputStream(), StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line);
+            }
+            return sb.toString();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private File download(String url, String fileName) throws Exception {
+        HttpURLConnection conn = open(url);
+        File out = new File(getCacheDir(), fileName);
+        try (InputStream in = conn.getInputStream();
+             FileOutputStream fos = new FileOutputStream(out)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+            }
+        } finally {
+            conn.disconnect();
+        }
+        return out;
+    }
+
+    private HttpURLConnection open(String url) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(60000);
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        conn.setRequestProperty("User-Agent", "lspbox-manager");
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            throw new Exception("HTTP " + code);
+        }
+        return conn;
+    }
+
+    private void install(File apk) {
+        Uri uri = new Uri.Builder()
+                .scheme("content")
+                .authority(getPackageName() + ".files")
+                .appendPath(apk.getName())
+                .build();
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
+        runOnUiThread(() -> startActivity(intent));
+    }
+
+    static int compareVersion(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        int len = Math.max(pa.length, pb.length);
+        for (int i = 0; i < len; i++) {
+            int va = i < pa.length ? parsePart(pa[i]) : 0;
+            int vb = i < pb.length ? parsePart(pb[i]) : 0;
+            if (va != vb) {
+                return Integer.compare(va, vb);
+            }
+        }
+        return 0;
+    }
+
+    private static int parsePart(String s) {
+        StringBuilder digits = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            if (Character.isDigit(c)) {
+                digits.append(c);
+            } else {
+                break;
+            }
+        }
+        return digits.length() == 0 ? 0 : Integer.parseInt(digits.toString());
     }
 }

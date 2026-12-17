@@ -1,0 +1,5 @@
+signing.keystore
+signing.keystore.b64
+signing-info.txt
+build/
+*.apk
