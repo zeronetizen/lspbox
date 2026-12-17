@@ -14,7 +14,7 @@ BT=$ANDROID_HOME/build-tools/34.0.0
 PLAT=$ANDROID_HOME/platforms/android-34/android.jar
 
 mkdir -p build/fw-classes build/fw-dex build/body
-javac -encoding UTF-8 -cp "$PLAT" -d build/fw-classes $(find framework/src -name '*.java')
+javac --release 17 -encoding UTF-8 -cp "$PLAT" -d build/fw-classes $(find framework/src -name '*.java')
 "$BT/d8" --lib "$PLAT" --output build/fw-dex \
   $(find build/fw-classes -name '*.class' -path '*lspbox*')
 "$BT/aapt2" link -o build/framework-unsigned.apk -I "$PLAT" \

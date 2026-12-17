@@ -28,7 +28,7 @@ jobs:
           BT=$SDK/build-tools/34.0.0
           PLAT=$SDK/platforms/android-34/android.jar
           mkdir -p build/classes build/dex
-          javac -encoding UTF-8 -cp $PLAT -d build/classes $(find manager/src -name '*.java')
+          javac --release 17 -encoding UTF-8 -cp $PLAT -d build/classes $(find manager/src -name '*.java')
           $BT/d8 --lib $PLAT --output build/dex $(find build/classes -name '*.class')
           $BT/aapt2 link -o build/manager-unsigned.apk -I $PLAT \
             --manifest manager/AndroidManifest.xml
