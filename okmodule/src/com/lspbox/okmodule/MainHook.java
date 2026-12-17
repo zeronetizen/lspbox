@@ -1,5 +1,7 @@
 package com.lspbox.okmodule;
 
+import android.app.Application;
+import android.content.Context;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -41,14 +43,65 @@ public class MainHook implements IXposedHookLoadPackage {
             log("no rules, idle in " + lpparam.packageName);
             return;
         }
+        // At load-package time the given class loader may not see the
+        // app dex yet (container stub loader). Try it and the thread
+        // context loader now; if neither sees OkHttp, defer to
+        // Application.attach, where the real app class loader exists.
+        if (tryInstall(lpparam.classLoader, lpparam.packageName)) return;
+        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+        if (tccl != null && tccl != lpparam.classLoader
+                && tryInstall(tccl, lpparam.packageName)) return;
+        final String pkg = lpparam.packageName;
+        try {
+            XposedHelpers.findAndHookMethod(Application.class, "attach",
+                    Context.class, new AttachHook(pkg, rules));
+            log("okhttp not visible yet in " + pkg
+                    + ", waiting for Application.attach");
+        } catch (Throwable t) {
+            log("no okhttp in " + pkg + ": " + t);
+        }
+    }
+
+
+    private static volatile boolean installed;
+
+    boolean tryInstall(ClassLoader cl, String pkg) {
+        if (installed || cl == null) return installed;
         try {
             Class<?> builderCls = XposedHelpers.findClass(
-                    "okhttp3.OkHttpClient$Builder", lpparam.classLoader);
+                    "okhttp3.OkHttpClient$Builder", cl);
             XposedHelpers.findAndHookMethod(builderCls, "build",
-                    new BuildHook(lpparam.classLoader, rules));
-            log("okhttp builder hooked in " + lpparam.packageName);
+                    new BuildHook(cl, rules));
+            installed = true;
+            log("okhttp builder hooked in " + pkg);
+            return true;
         } catch (Throwable t) {
-            log("no okhttp in " + lpparam.packageName + ": " + t);
+            return false;
+        }
+    }
+
+    static class AttachHook extends XC_MethodHook {
+        private final String pkg;
+        private final JSONArray rules;
+
+        AttachHook(String pkg, JSONArray rules) {
+            this.pkg = pkg;
+            this.rules = rules;
+        }
+
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            if (installed) return;
+            try {
+                Context ctx = (Context) param.args[0];
+                MainHook self = new MainHook();
+                self.rules = rules;
+                if (!self.tryInstall(ctx.getClassLoader(), pkg)) {
+                    log("no okhttp in " + pkg + " even after attach");
+                }
+            } catch (Throwable t) {
+                log("attach retry failed in " + pkg + ": " + t);
+            }
         }
     }
 
