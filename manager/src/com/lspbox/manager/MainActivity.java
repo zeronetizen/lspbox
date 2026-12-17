@@ -545,26 +545,40 @@ public class MainActivity extends Activity {
     }
 
     private void install(File apk) {
-        Uri uri = new Uri.Builder()
-                .scheme("content")
-                .authority(getPackageName() + ".files")
-                .appendPath(apk.getName())
-                .build();
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(uri, "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                | Intent.FLAG_ACTIVITY_NEW_TASK);
-        runOnUiThread(() -> {
+        new Thread(() -> {
             try {
-                startActivity(intent);
-                setStatus("已拉起安装；若无反应，文件在 " + apk.getAbsolutePath()
-                        + "，请用本体空间的安装功能手动安装");
+                android.content.pm.PackageInstaller installer =
+                        getPackageManager().getPackageInstaller();
+                android.content.pm.PackageInstaller.SessionParams params =
+                        new android.content.pm.PackageInstaller.SessionParams(
+                                android.content.pm.PackageInstaller.SessionParams
+                                        .MODE_FULL_INSTALL);
+                int sessionId = installer.createSession(params);
+                android.content.pm.PackageInstaller.Session session =
+                        installer.openSession(sessionId);
+                try (java.io.OutputStream out = session.openWrite(
+                        "apk", 0, apk.length());
+                     InputStream in = new java.io.FileInputStream(apk)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    session.fsync(out);
+                }
+                Intent intent = new Intent(this, MainActivity.class);
+                android.app.PendingIntent pending = android.app.PendingIntent
+                        .getActivity(this, sessionId, intent,
+                                android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                                        | android.app.PendingIntent.FLAG_MUTABLE);
+                session.commit(pending.getIntentSender());
+                session.close();
+                setStatus("已提交安装会话；若弹出确认请点安装。"
+                        + "若仍无反应，文件在 " + apk.getAbsolutePath());
             } catch (Exception e) {
-                setStatus("拉起安装失败：" + e.getMessage()
+                setStatus("会话安装失败：" + e.getMessage()
                         + "。文件在 " + apk.getAbsolutePath()
-                        + "，请用本体空间的安装功能手动安装");
+                        + "，请用本体空间的安装/克隆功能手动安装");
             }
-        });
+        }).start();
     }
 
     static int compareVersion(String a, String b) {
