@@ -445,6 +445,18 @@ public class MainActivity extends Activity {
     }
 
     private String bodyVersion() {
+        // The body reports its real installed version through shared
+        // storage on start; the preference is only a legacy fallback.
+        try {
+            java.io.File f = new java.io.File(
+                    "/sdcard/lspbox/body-version.txt");
+            if (f.isFile()) {
+                String v = new String(java.nio.file.Files.readAllBytes(
+                        f.toPath()), StandardCharsets.UTF_8).trim();
+                if (!v.isEmpty()) return v;
+            }
+        } catch (Exception ignored) {
+        }
         return getSharedPreferences("lspbox", MODE_PRIVATE)
                 .getString("body_version", "0.0.0");
     }
@@ -477,11 +489,20 @@ public class MainActivity extends Activity {
                 String apkUrl = DOWNLOAD_BASE + "v" + tag + "/" + asset;
                 setStatus("发现新版 " + latest + "，正在下载…");
                 File apk = downloadWithFallback(apkUrl, (body ? "lspbox-gbox-" : "lspbox-manager-") + latest + ".apk");
-                setStatus("下载完成，正在拉起安装…");
                 if (body) {
-                    getSharedPreferences("lspbox", MODE_PRIVATE).edit()
-                            .putString("body_version", latest).apply();
+                    // The body is the host app itself: it cannot be
+                    // installed from inside its own container (a session
+                    // install here would clone it into the space). Leave
+                    // the APK in the shared updates directory for the
+                    // host to install over the current body. Do not mark
+                    // the version as updated; the new body reports its
+                    // own version on start.
+                    setStatus("本体 " + latest + " 已下载到 "
+                            + apk.getAbsolutePath()
+                            + "。请退出空间，在宿主机上用文件管理器打开这个文件，覆盖安装本体；装完重新打开本体即可。");
+                    return;
                 }
+                setStatus("下载完成，正在拉起安装…");
                 install(apk);
             } catch (Exception e) {
                 setStatus("检查更新失败：" + e.getMessage());

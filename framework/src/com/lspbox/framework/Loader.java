@@ -48,12 +48,17 @@ public class Loader implements IXposedHookLoadPackage {
     private static final File MODULE_DIR = new File(BASE_DIR, "modules");
     private static final File CONFIG_FILE = new File(BASE_DIR, "config.json");
     private static final File LOG_FILE = new File(BASE_DIR, "log.txt");
+    private static final File BODY_VERSION_FILE =
+            new File(BASE_DIR, "body-version.txt");
+    // Keep in sync with versions.json "body".
+    static final String BODY_VERSION = "0.16.0";
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         log("I", "load pkg=" + lpparam.packageName
                 + " process=" + lpparam.processName);
         if ("com.gbox.android".equals(lpparam.packageName)) {
+            writeBodyVersion();
             hookDialogFilter(lpparam);
         }
         try {
@@ -92,6 +97,19 @@ public class Loader implements IXposedHookLoadPackage {
             }
         } catch (Throwable t) {
             log("E", "loader failed" + ": " + t);
+        }
+    }
+
+    // The manager cannot query the host-installed body version from
+    // inside the container, so the body reports it through shared storage.
+    private void writeBodyVersion() {
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            BASE_DIR.mkdirs();
+            try (FileWriter w = new FileWriter(BODY_VERSION_FILE)) {
+                w.write(BODY_VERSION);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
