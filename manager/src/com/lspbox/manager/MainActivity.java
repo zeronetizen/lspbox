@@ -365,16 +365,45 @@ public class MainActivity extends Activity {
                                   String fileName) throws Exception {
         int threads = 4;
         long chunk = (total + threads - 1) / threads;
+        File part = new File(out.getAbsolutePath() + ".part");
+        File stateFile = new File(out.getAbsolutePath() + ".state");
+        long[] chunkDone = new long[threads];
+        boolean resume = part.isFile() && part.length() == total
+                && stateFile.isFile();
+        if (resume) {
+            try {
+                String[] parts = new String(java.nio.file.Files.readAllBytes(
+                        stateFile.toPath()), StandardCharsets.UTF_8).trim().split(",");
+                if (parts.length != threads + 1
+                        || Long.parseLong(parts[0]) != total) {
+                    resume = false;
+                } else {
+                    for (int i = 0; i < threads; i++) {
+                        chunkDone[i] = Long.parseLong(parts[i + 1]);
+                    }
+                }
+            } catch (Exception e) {
+                resume = false;
+            }
+        }
+        if (!resume) {
+            try (RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
+                raf.setLength(total);
+            }
+            java.util.Arrays.fill(chunkDone, 0);
+        } else {
+            setStatus("断点续下 " + fileName + "…");
+        }
         AtomicLong done = new AtomicLong(0);
+        for (long d : chunkDone) done.addAndGet(d);
         Exception[] errors = new Exception[threads];
         Thread[] workers = new Thread[threads];
-        try (RandomAccessFile raf = new RandomAccessFile(out, "rw")) {
-            raf.setLength(total);
-        }
+        Object stateLock = new Object();
         for (int i = 0; i < threads; i++) {
             final int idx = i;
-            final long start = i * chunk;
-            final long end = Math.min(total - 1, start + chunk - 1);
+            final long start = i * chunk + chunkDone[i];
+            final long end = Math.min(total - 1, (i + 1) * chunk - 1);
+            if (start > end) continue;
             workers[i] = new Thread(() -> {
                 try {
                     HttpURLConnection conn = (HttpURLConnection)
@@ -386,13 +415,23 @@ public class MainActivity extends Activity {
                     int code = conn.getResponseCode();
                     if (code != 206) throw new Exception("HTTP " + code);
                     try (InputStream in = conn.getInputStream();
-                         RandomAccessFile raf = new RandomAccessFile(out, "rw")) {
+                         RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
                         raf.seek(start);
                         byte[] buf = new byte[64 * 1024];
                         int n;
                         while ((n = in.read(buf)) > 0) {
                             raf.write(buf, 0, n);
+                            chunkDone[idx] += n;
                             long d = done.addAndGet(n);
+                            synchronized (stateLock) {
+                                StringBuilder sb = new StringBuilder()
+                                        .append(total);
+                                for (long cd : chunkDone) sb.append(",").append(cd);
+                                try (FileWriter w = new FileWriter(stateFile)) {
+                                    w.write(sb.toString());
+                                } catch (Exception ignored) {
+                                }
+                            }
                             setStatus("正在下载 " + fileName + "："
                                     + (d * 100 / total) + "% (" + (d / 1024)
                                     + "/" + (total / 1024) + " KB)");
@@ -406,8 +445,15 @@ public class MainActivity extends Activity {
             });
             workers[i].start();
         }
-        for (Thread t : workers) t.join();
+        for (Thread t : workers) if (t != null) t.join();
         for (Exception e : errors) if (e != null) throw e;
+        if (out.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            out.delete();
+        }
+        if (!part.renameTo(out)) throw new Exception("rename failed");
+        //noinspection ResultOfMethodCallIgnored
+        stateFile.delete();
     }
 
     private void downloadSingle(String url, File out, long total,
