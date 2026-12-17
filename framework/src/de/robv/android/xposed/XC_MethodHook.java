@@ -1,6 +1,8 @@
 package de.robv.android.xposed;
 public abstract class XC_MethodHook {
-    public class Unhook {}
+    public XC_MethodHook() {}
+    public XC_MethodHook(int priority) {}
+    public static class Unhook {}
     public static class MethodHookParam {
         public Object thisObject;
         public Object[] args;

@@ -14,13 +14,15 @@ public class MainHook implements IXposedHookLoadPackage {
         if (!"com.lspbox.aapp".equals(lpparam.packageName)) return;
         Log.i("LSPBoxA", "A module loaded into " + lpparam.packageName);
         XposedHelpers.findAndHookMethod(TextView.class, "setText",
-                CharSequence.class, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if ("A app original text".equals(String.valueOf(param.args[0]))) {
-                            param.args[0] = "Hooked by A module!";
-                        }
-                    }
-                });
+                CharSequence.class, new TextHook());
+    }
+
+    static class TextHook extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            if ("A app original text".equals(String.valueOf(param.args[0]))) {
+                param.args[0] = "Hooked by A module!";
+            }
+        }
     }
 }

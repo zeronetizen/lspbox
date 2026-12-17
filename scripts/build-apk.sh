@@ -7,9 +7,19 @@ BT=$SDK/build-tools/34.0.0
 PLAT=$SDK/platforms/android-34/android.jar
 WORK=$(mktemp -d)
 mkdir -p "$WORK/classes" "$WORK/dex"
-javac --release 17 -encoding UTF-8 -cp "$PLAT" -d "$WORK/classes" \
-  $(find "$SRC" $EXTRA -name '*.java')
-$BT/d8 --lib "$PLAT" --output "$WORK/dex" $(find "$WORK/classes/com" -name '*.class')
+if [ -n "$EXTRA" ]; then
+  mkdir -p "$WORK/extra-classes"
+  javac --release 17 -encoding UTF-8 -cp "$PLAT" -d "$WORK/extra-classes" \
+    $(find $EXTRA -name '*.java')
+  CP="$PLAT:$WORK/extra-classes"
+  D8CP="--classpath $WORK/extra-classes"
+else
+  CP="$PLAT"
+  D8CP=""
+fi
+javac --release 17 -encoding UTF-8 -cp "$CP" -d "$WORK/classes" \
+  $(find "$SRC" -name '*.java')
+$BT/d8 --lib "$PLAT" $D8CP --output "$WORK/dex" $(find "$WORK/classes" -name '*.class')
 if [ "$ASSETS" != "-" ]; then AOPT="-A $ASSETS"; else AOPT=""; fi
 $BT/aapt2 link -o "$WORK/unsigned.apk" -I "$PLAT" --manifest "$MANIFEST" $AOPT
 (cd "$WORK/dex" && zip -q "$WORK/unsigned.apk" classes.dex)
