@@ -131,6 +131,16 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
                 for (Method m : candidate.getDeclaredMethods()) {
                     Class<?>[] params = m.getParameterTypes();
+                    if (params.length >= 3) {
+                        StringBuilder shape = new StringBuilder();
+                        for (Class<?> param : params) {
+                            if (shape.length() > 0) shape.append(',');
+                            shape.append(param.getSimpleName());
+                        }
+                        log("shape " + name + "." + m.getName()
+                                + "(" + shape + ") -> "
+                                + m.getReturnType().getSimpleName());
+                    }
                     if (params.length != 5) continue;
                     boolean hasContext = false;
                     boolean hasExecutor = false;
