@@ -421,13 +421,31 @@ public class MainActivity extends Activity {
     }
 
     private void showLog() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        String log = readLog();
+        Button copy = new Button(this);
+        copy.setText("复制全部日志");
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData
+                        .newPlainText("lspbox-log", log));
+                copy.setText("已复制");
+            }
+        });
+        root.addView(copy);
         ScrollView scroll = new ScrollView(this);
         TextView tv = new TextView(this);
-        tv.setText(readLog());
+        tv.setText(log);
         tv.setTextSize(12);
         tv.setPadding(24, 24, 24, 24);
+        tv.setTextIsSelectable(true);
         scroll.addView(tv);
-        setContentView(scroll);
+        root.addView(scroll);
+        setContentView(root);
     }
 
     private void reportLog() {
