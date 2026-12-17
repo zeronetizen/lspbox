@@ -145,7 +145,22 @@ public class MainActivity extends Activity {
                     }
                 }
                 moduleEntries = null;
-                setStatus("模块已导入：" + out.getName()
+                PackageInfo imported = getPackageManager()
+                        .getPackageArchiveInfo(out.getAbsolutePath(), 0);
+                String ver = imported == null ? "?" : imported.versionName;
+                File[] olds = dir.listFiles((d, n) -> n.endsWith(".apk"));
+                if (olds != null && imported != null) {
+                    for (File old : olds) {
+                        if (old.equals(out)) continue;
+                        PackageInfo op = getPackageManager()
+                                .getPackageArchiveInfo(old.getAbsolutePath(), 0);
+                        if (op != null && imported.packageName.equals(op.packageName)) {
+                            //noinspection ResultOfMethodCallIgnored
+                            old.delete();
+                        }
+                    }
+                }
+                setStatus("模块已导入：" + out.getName() + " 版本 " + ver
                         + "。到模块列表勾启用、填作用域保存");
             } catch (Exception e) {
                 setStatus("复制失败：" + e.getMessage());
