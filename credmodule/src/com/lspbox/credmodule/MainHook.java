@@ -34,6 +34,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
+    private static final java.util.List<Class<?>> shapeResponses =
+            new java.util.ArrayList<>();
 
     static void log(String message) {
         Log.i(TAG, message);
@@ -164,7 +166,34 @@ public class MainHook implements IXposedHookLoadPackage {
                 } catch (Throwable t) {
                     continue;
                 }
+                try {
+                    candidate.getDeclaredConstructor(String.class,
+                            android.os.Bundle.class);
+                    if (!name.contains("google")
+                            && !name.contains("androidx")) {
+                        shapeResponses.add(candidate);
+                    }
+                } catch (Throwable ignored) {
+                }
                 for (Method m : methods) {
+                    if (methods.length <= 4
+                            && java.lang.reflect.Modifier.isStatic(
+                            m.getModifiers())
+                            && m.getParameterTypes().length == 4
+                            && m.getParameterTypes()[0] == candidate
+                            && Context.class.isAssignableFrom(
+                                    m.getParameterTypes()[1])
+                            && m.getParameterTypes()[3].getName()
+                                    .contains("Continuation")
+                            && m.getReturnType() == Object.class) {
+                        log("entry candidate " + name + "."
+                                + m.getName() + " request="
+                                + m.getParameterTypes()[2].getName());
+                        XposedBridge.hookMethod(m,
+                                new EntryHandler(lp.classLoader));
+                        installed++;
+                        continue;
+                    }
                     String mn = m.getName();
                     if (!mn.equals("onCreateCredential")
                             && !mn.equals("onGetCredential")) {
@@ -643,6 +672,167 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }).start();
         }
+    }
+
+
+    // Entry-level handler for the suspend create/get functions.
+    // Some environments never reach the provider implementations,
+    // so handle the request here and resume the continuation.
+    private static class EntryHandler extends XC_MethodHook {
+        final ClassLoader cl;
+        EntryHandler(ClassLoader cl) { this.cl = cl; }
+
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Object[] args = param.args;
+            Context ctx = (Context) args[1];
+            Object request = args[2];
+            Object continuation = args[3];
+            boolean create = true;
+            for (Class<?> c = request.getClass(); c != null;
+                    c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (List.class.isAssignableFrom(f.getType())) {
+                        create = false;
+                    }
+                }
+            }
+            String json = findJson(request);
+            log("entry " + (create ? "create" : "get") + " in "
+                    + ctx.getPackageName() + " json="
+                    + (json == null ? "missing"
+                            : json.length() + " chars"));
+            if (json == null) return;
+            param.setResult(coroutineSuspended(cl));
+            final boolean fcreate = create;
+            Runnable confirm = () -> showConfirm(ctx, json,
+                    continuation, fcreate);
+            if (ctx instanceof Activity) {
+                new Handler(Looper.getMainLooper()).post(confirm);
+            } else {
+                complete(ctx, json, continuation, fcreate);
+            }
+        }
+
+        private void showConfirm(Context ctx, String json,
+                                 Object continuation, boolean create) {
+            try {
+                new AlertDialog.Builder(ctx)
+                        .setTitle(create ? "添加凭证" : "验证凭证")
+                        .setMessage("LSPBox 凭证模块将在本机完成"
+                                + (create ? "添加" : "验证") + "。")
+                        .setPositiveButton("完成", (d, w) ->
+                                complete(ctx, json, continuation, create))
+                        .setNegativeButton("取消", (d, w) ->
+                                resume(continuation, null,
+                                        new RuntimeException("cancelled")))
+                        .show();
+            } catch (Throwable t) {
+                log("entry dialog failed: " + t);
+                complete(ctx, json, continuation, create);
+            }
+        }
+
+        private void complete(Context ctx, String json,
+                              Object continuation, boolean create) {
+            new Thread(() -> {
+                try {
+                    JSONObject options = new JSONObject(json);
+                    String responseJson = create
+                            ? WebAuthnCore.createEntry(ctx, options,
+                                    origin(ctx))
+                            : WebAuthnCore.assertEntry(ctx, options,
+                                    origin(ctx));
+                    Object response = buildEntryResponse(
+                            responseJson, create);
+                    log("entry " + (create ? "create" : "get")
+                            + " completed response="
+                            + (response == null ? "null"
+                                    : response.getClass().getName()));
+                    resume(continuation, response, null);
+                } catch (Throwable t) {
+                    log("entry failed: " + t);
+                    resume(continuation, null, t);
+                }
+            }).start();
+        }
+
+        private Object buildEntryResponse(String responseJson,
+                                          boolean create)
+                throws Exception {
+            android.os.Bundle bundle = new android.os.Bundle();
+            bundle.putString("androidx.credentials"
+                    + ".BUNDLE_KEY_REGISTRATION_RESPONSE_JSON",
+                    responseJson);
+            bundle.putString("androidx.credentials"
+                    + ".BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON",
+                    responseJson);
+            Object inner = null;
+            for (Class<?> c : shapeResponses) {
+                try {
+                    java.lang.reflect.Constructor<?> ctor = c
+                            .getDeclaredConstructor(String.class,
+                                    android.os.Bundle.class);
+                    ctor.setAccessible(true);
+                    Object built = ctor.newInstance(responseJson, bundle);
+                    if (create) return built;
+                    inner = built;
+                    break;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (inner == null) return null;
+            // Wrap the credential in a response class whose single
+            // constructor parameter accepts it.
+            for (Class<?> c : shapeResponses) {
+                for (java.lang.reflect.Constructor<?> ctor
+                        : c.getDeclaredConstructors()) {
+                    Class<?>[] params = ctor.getParameterTypes();
+                    if (params.length == 1
+                            && params[0].isAssignableFrom(
+                                    inner.getClass())) {
+                        ctor.setAccessible(true);
+                        return ctor.newInstance(inner);
+                    }
+                }
+            }
+            return inner;
+        }
+
+        private void resume(Object continuation, Object value,
+                            Throwable error) {
+            try {
+                Object result = value;
+                if (error != null) {
+                    Class<?> failure = Class.forName(
+                            "kotlin.Result$Failure", false, cl);
+                    java.lang.reflect.Constructor<?> ctor = failure
+                            .getDeclaredConstructor(Throwable.class);
+                    ctor.setAccessible(true);
+                    result = ctor.newInstance(error);
+                }
+                Method resumeWith = findMethod(
+                        continuation.getClass(), "resumeWith", 1);
+                resumeWith.setAccessible(true);
+                resumeWith.invoke(continuation, result);
+            } catch (Throwable t) {
+                log("resume failed: " + t);
+            }
+        }
+    }
+
+    private static Object coroutineSuspended(ClassLoader cl)
+            throws Exception {
+        Class<?> singletons = Class.forName(
+                "kotlin.coroutines.intrinsics.CoroutineSingletons",
+                false, cl);
+        for (Object constant : singletons.getEnumConstants()) {
+            if (constant.toString().equals("COROUTINE_SUSPENDED")) {
+                return constant;
+            }
+        }
+        throw new IllegalStateException("no suspended marker");
     }
 
     // Response classes may also be renamed. The callback result
