@@ -78,12 +78,65 @@ public class MainActivity extends Activity {
         report.setOnClickListener(v -> reportLog());
         root.addView(report);
 
+        Button pickInstall = new Button(this);
+        pickInstall.setText("从文件选择安装");
+        pickInstall.setOnClickListener(v -> pickFile());
+        root.addView(pickInstall);
+
         Button modules = new Button(this);
         modules.setText("模块列表");
         modules.setOnClickListener(v -> showModules());
         root.addView(modules);
 
         setContentView(root);
+    }
+
+    private void pickFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/vnd.android.package-archive",
+                "application/octet-stream"});
+        try {
+            startActivityForResult(intent, 1001);
+        } catch (Exception e) {
+            setStatus("打开文件选择失败：" + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 1001 || resultCode != RESULT_OK || data == null
+                || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        setStatus("正在复制所选文件…");
+        new Thread(() -> {
+            try {
+                File dir = new File("/sdcard/lspbox/updates");
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+                File out = new File(dir, "selected.apk");
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream fos = new FileOutputStream(out)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    long done = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        fos.write(buf, 0, n);
+                        done += n;
+                        setStatus("正在复制：" + (done / 1024) + " KB");
+                    }
+                }
+                setStatus("复制完成，正在拉起安装…");
+                install(out);
+            } catch (Exception e) {
+                setStatus("复制失败：" + e.getMessage());
+            }
+        }).start();
     }
 
     private static class ModuleEntry {
