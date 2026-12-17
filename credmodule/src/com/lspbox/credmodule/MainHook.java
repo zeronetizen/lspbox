@@ -170,6 +170,10 @@ public class MainHook implements IXposedHookLoadPackage {
                             && !mn.equals("onGetCredential")) {
                         continue;
                     }
+                    if (java.lang.reflect.Modifier.isAbstract(
+                            m.getModifiers())) {
+                        continue;
+                    }
                     Class<?>[] params = m.getParameterTypes();
                     if (params.length >= 3) {
                         StringBuilder shape = new StringBuilder();
