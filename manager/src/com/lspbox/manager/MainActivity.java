@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.webkit.WebView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -18,6 +20,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
@@ -54,7 +57,60 @@ public class MainActivity extends Activity {
         bodyUpdate.setOnClickListener(v -> checkUpdate(true));
         root.addView(bodyUpdate);
 
+        Button viewLog = new Button(this);
+        viewLog.setText("查看日志");
+        viewLog.setOnClickListener(v -> showLog());
+        root.addView(viewLog);
+
+        Button report = new Button(this);
+        report.setText("上报日志到 GitHub Issue");
+        report.setOnClickListener(v -> reportLog());
+        root.addView(report);
+
         setContentView(root);
+    }
+
+    private String readLog() {
+        File f = new File("/sdcard/lspbox/log.txt");
+        if (!f.isFile()) return "暂无日志（" + f + " 不存在）";
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append("\n");
+        } catch (Exception e) {
+            return "读日志失败：" + e.getMessage();
+        }
+        return sb.toString();
+    }
+
+    private void showLog() {
+        ScrollView scroll = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(readLog());
+        tv.setTextSize(12);
+        tv.setPadding(24, 24, 24, 24);
+        scroll.addView(tv);
+        setContentView(scroll);
+    }
+
+    private void reportLog() {
+        try {
+            String log = readLog();
+            if (log.length() > 6000) log = log.substring(log.length() - 6000);
+            String body = "LSPBox Manager " + currentVersion() + "\n\n```\n"
+                    + log + "\n```";
+            String url = "https://github.com/zeronetizen/lspbox/issues/new?title="
+                    + URLEncoder.encode("日志上报", "UTF-8")
+                    + "&body=" + URLEncoder.encode(body, "UTF-8");
+            WebView web = new WebView(this);
+            web.getSettings().setJavaScriptEnabled(true);
+            web.getSettings().setDomStorageEnabled(true);
+            web.loadUrl(url);
+            setContentView(web);
+        } catch (Exception e) {
+            setStatus("打开 Issue 页失败：" + e.getMessage());
+        }
     }
 
     private String bodyVersion() {

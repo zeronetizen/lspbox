@@ -8,7 +8,11 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileWriter;
 import java.io.InputStreamReader;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -34,15 +38,16 @@ public class Loader implements IXposedHookLoadPackage {
     private static final File BASE_DIR = new File("/sdcard/lspbox");
     private static final File MODULE_DIR = new File(BASE_DIR, "modules");
     private static final File CONFIG_FILE = new File(BASE_DIR, "config.json");
+    private static final File LOG_FILE = new File(BASE_DIR, "log.txt");
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        Log.i(TAG, "load pkg=" + lpparam.packageName
+        log("I", "load pkg=" + lpparam.packageName
                 + " process=" + lpparam.processName);
         try {
             JSONObject config = readConfig();
             if (config == null) {
-                Log.i(TAG, "no config at " + CONFIG_FILE + ", nothing to load");
+                log("I", "no config at " + CONFIG_FILE + ", nothing to load");
                 return;
             }
             JSONArray modules = config.optJSONArray("modules");
@@ -56,7 +61,25 @@ public class Loader implements IXposedHookLoadPackage {
                 loadModule(new File(MODULE_DIR, file), lpparam);
             }
         } catch (Throwable t) {
-            Log.e(TAG, "loader failed", t);
+            log("E", "loader failed" + ": " + t);
+        }
+    }
+
+    private void log(String level, String msg) {
+        Log.i(TAG, msg);
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            BASE_DIR.mkdirs();
+            if (LOG_FILE.length() > 512 * 1024) {
+                //noinspection ResultOfMethodCallIgnored
+                LOG_FILE.renameTo(new File(BASE_DIR, "log.old.txt"));
+            }
+            String ts = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date());
+            try (FileWriter w = new FileWriter(LOG_FILE, true)) {
+                w.write(ts + " " + level + " " + msg + "\n");
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -76,13 +99,13 @@ public class Loader implements IXposedHookLoadPackage {
             String line;
             while ((line = r.readLine()) != null) sb.append(line);
         } catch (Throwable t) {
-            Log.e(TAG, "read config failed", t);
+            log("E", "read config failed" + ": " + t);
             return null;
         }
         try {
             return new JSONObject(sb.toString());
         } catch (Throwable t) {
-            Log.e(TAG, "parse config failed", t);
+            log("E", "parse config failed" + ": " + t);
             return null;
         }
     }
@@ -90,12 +113,12 @@ public class Loader implements IXposedHookLoadPackage {
     private void loadModule(File apk, XC_LoadPackage.LoadPackageParam lpparam) {
         try {
             if (!apk.isFile()) {
-                Log.w(TAG, "module file missing: " + apk);
+                log("W", "module file missing: " + apk);
                 return;
             }
             String entry = readEntryClass(apk);
             if (entry == null) {
-                Log.w(TAG, "no entry class in " + apk.getName());
+                log("W", "no entry class in " + apk.getName());
                 return;
             }
             File optDir = new File(BASE_DIR, "opt");
@@ -108,10 +131,10 @@ public class Loader implements IXposedHookLoadPackage {
             Object instance = cls.newInstance();
             if (instance instanceof IXposedHookLoadPackage) {
                 ((IXposedHookLoadPackage) instance).handleLoadPackage(lpparam);
-                Log.i(TAG, "loaded module " + apk.getName()
+                log("I", "loaded module " + apk.getName()
                         + " into " + lpparam.packageName);
             } else {
-                Log.w(TAG, "entry class does not implement loader interface: "
+                log("W", "entry class does not implement loader interface: "
                         + entry);
             }
         } catch (Throwable t) {
@@ -129,7 +152,7 @@ public class Loader implements IXposedHookLoadPackage {
                 return line == null ? null : line.trim();
             }
         } catch (Throwable t) {
-            Log.e(TAG, "read entry class failed", t);
+            log("E", "read entry class failed" + ": " + t);
             return null;
         }
     }
