@@ -45,11 +45,21 @@ public class MainActivity extends Activity {
         root.addView(status);
 
         Button update = new Button(this);
-        update.setText("检查更新");
-        update.setOnClickListener(v -> checkUpdate());
+        update.setText("检查管理端更新");
+        update.setOnClickListener(v -> checkUpdate(false));
         root.addView(update);
 
+        Button bodyUpdate = new Button(this);
+        bodyUpdate.setText("检查本体更新");
+        bodyUpdate.setOnClickListener(v -> checkUpdate(true));
+        root.addView(bodyUpdate);
+
         setContentView(root);
+    }
+
+    private String bodyVersion() {
+        return getSharedPreferences("lspbox", MODE_PRIVATE)
+                .getString("body_version", "0.0.0");
     }
 
     private String currentVersion() {
@@ -64,26 +74,31 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> status.setText(text));
     }
 
-    private void checkUpdate() {
+    private void checkUpdate(boolean body) {
         setStatus("正在检查更新…");
         new Thread(() -> {
             try {
                 JSONObject release = new JSONObject(fetchText(RELEASES_URL));
                 String tag = release.optString("tag_name", "");
                 String latest = tag.startsWith("v") ? tag.substring(1) : tag;
-                if (latest.isEmpty() || compareVersion(latest, currentVersion()) <= 0) {
-                    setStatus("已是最新版（当前 " + currentVersion()
+                String current = body ? bodyVersion() : currentVersion();
+                if (latest.isEmpty() || compareVersion(latest, current) <= 0) {
+                    setStatus("已是最新版（当前 " + current
                             + (latest.isEmpty() ? "" : "，最新 " + latest) + "）");
                     return;
                 }
-                String apkUrl = findApkUrl(release.optJSONArray("assets"));
+                String apkUrl = findApkUrl(release.optJSONArray("assets"), body);
                 if (apkUrl == null) {
                     setStatus("发现新版 " + latest + "，但 Release 里没有 APK");
                     return;
                 }
                 setStatus("发现新版 " + latest + "，正在下载…");
-                File apk = download(apkUrl, "lspbox-manager-" + latest + ".apk");
+                File apk = download(apkUrl, (body ? "lspbox-gbox-" : "lspbox-manager-") + latest + ".apk");
                 setStatus("下载完成，正在拉起安装…");
+                if (body) {
+                    getSharedPreferences("lspbox", MODE_PRIVATE).edit()
+                            .putString("body_version", latest).apply();
+                }
                 install(apk);
             } catch (Exception e) {
                 setStatus("检查更新失败：" + e.getMessage());
@@ -91,7 +106,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private String findApkUrl(JSONArray assets) {
+    private String findApkUrl(JSONArray assets, boolean body) {
         if (assets == null) {
             return null;
         }
@@ -104,7 +119,7 @@ public class MainActivity extends Activity {
             String name = asset.optString("name", "");
             String url = asset.optString("browser_download_url", "");
             if (name.endsWith(".apk") && !url.isEmpty()) {
-                if (name.contains("manager")) {
+                if (body ? name.contains("gbox") : name.contains("manager")) {
                     return url;
                 }
                 fallback = url;
