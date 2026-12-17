@@ -150,9 +150,9 @@ public class MainHook implements IXposedHookLoadPackage {
             }
             log("scan class names=" + classNames.size());
             for (String name : classNames) {
-                String lower = name.toLowerCase();
-                if (!lower.contains("credential")
-                        || lower.contains("exception")) {
+                if (name.startsWith("android.")
+                        || name.startsWith("java.")
+                        || name.startsWith("kotlin.")) {
                     continue;
                 }
                 Class<?> candidate;
@@ -163,6 +163,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     continue;
                 }
                 for (Method m : candidate.getDeclaredMethods()) {
+                    String mn = m.getName();
+                    if (!mn.equals("onCreateCredential")
+                            && !mn.equals("onGetCredential")) {
+                        continue;
+                    }
                     Class<?>[] params = m.getParameterTypes();
                     if (params.length >= 3) {
                         StringBuilder shape = new StringBuilder();
@@ -281,8 +286,7 @@ public class MainHook implements IXposedHookLoadPackage {
             if (pos - start < 3) continue;
             String text = new String(dex, start, pos - start,
                     java.nio.charset.StandardCharsets.UTF_8);
-            if (text.startsWith("L") && text.endsWith(";")
-                    && text.toLowerCase().contains("credential")) {
+            if (text.startsWith("L") && text.endsWith(";")) {
                 out.add(text.substring(1, text.length() - 1)
                         .replace('/', '.'));
             }
@@ -358,6 +362,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 } else {
                     Method onError = findMethod(callback.getClass(),
                             "onError", 1);
+                    if (onError == null) {
+                        onError = findErrorMethod(callback.getClass());
+                    }
                     onError.setAccessible(true);
                     onError.invoke(callback, error);
                 }
@@ -370,6 +377,20 @@ public class MainHook implements IXposedHookLoadPackage {
         } else {
             task.run();
         }
+    }
+
+    private static Method findErrorMethod(Class<?> c) {
+        while (c != null) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (m.getParameterCount() == 1
+                        && m.getReturnType() == void.class
+                        && !m.getName().equals("onResult")) {
+                    return m;
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
     }
 
     private static Method findMethod(Class<?> c, String name, int argc) {
@@ -619,6 +640,21 @@ public class MainHook implements IXposedHookLoadPackage {
                     .newInstance(responseJson);
         } catch (Throwable ignored) {
         }
+        try {
+            android.os.Bundle bundle = new android.os.Bundle();
+            bundle.putString("androidx.credentials"
+                    + ".BUNDLE_KEY_REGISTRATION_RESPONSE_JSON",
+                    responseJson);
+            bundle.putString("androidx.credentials"
+                    + ".BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON",
+                    responseJson);
+            java.lang.reflect.Constructor<?> ctor = responseClass
+                    .getDeclaredConstructor(String.class,
+                            android.os.Bundle.class);
+            ctor.setAccessible(true);
+            return ctor.newInstance(responseJson, bundle);
+        } catch (Throwable ignored) {
+        }
         for (java.lang.reflect.Constructor<?> ctor
                 : responseClass.getDeclaredConstructors()) {
             Class<?>[] params = ctor.getParameterTypes();
@@ -627,6 +663,24 @@ public class MainHook implements IXposedHookLoadPackage {
             try {
                 Object credential = inner.getConstructor(String.class)
                         .newInstance(responseJson);
+                ctor.setAccessible(true);
+                return ctor.newInstance(credential);
+            } catch (Throwable ignored) {
+            }
+            try {
+                android.os.Bundle bundle = new android.os.Bundle();
+                bundle.putString("androidx.credentials"
+                        + ".BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON",
+                        responseJson);
+                bundle.putString("androidx.credentials"
+                        + ".BUNDLE_KEY_REGISTRATION_RESPONSE_JSON",
+                        responseJson);
+                java.lang.reflect.Constructor<?> innerCtor = inner
+                        .getDeclaredConstructor(String.class,
+                                android.os.Bundle.class);
+                innerCtor.setAccessible(true);
+                Object credential = innerCtor.newInstance(
+                        responseJson, bundle);
                 ctor.setAccessible(true);
                 return ctor.newInstance(credential);
             } catch (Throwable ignored) {
