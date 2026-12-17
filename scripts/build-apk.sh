@@ -21,7 +21,14 @@ javac --release 17 -encoding UTF-8 -cp "$CP" -d "$WORK/classes" \
   $(find "$SRC" -name '*.java')
 $BT/d8 --lib "$PLAT" $D8CP --output "$WORK/dex" $(find "$WORK/classes" -name '*.class')
 if [ "$ASSETS" != "-" ]; then AOPT="-A $ASSETS"; else AOPT=""; fi
-$BT/aapt2 link -o "$WORK/unsigned.apk" -I "$PLAT" --manifest "$MANIFEST" $AOPT
+RESDIR="$(dirname "$MANIFEST")/res"
+ROPT=""
+if [ -d "$RESDIR" ]; then
+  mkdir -p "$WORK/res-compiled"
+  $BT/aapt2 compile --dir "$RESDIR" -o "$WORK/res-compiled"
+  ROPT="$WORK/res-compiled/*.flat"
+fi
+$BT/aapt2 link -o "$WORK/unsigned.apk" -I "$PLAT" --manifest "$MANIFEST" $AOPT $ROPT
 (cd "$WORK/dex" && zip -q "$WORK/unsigned.apk" classes.dex)
 $BT/zipalign -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 $BT/apksigner sign --ks "$KS" --ks-pass pass:"$KSP" --ks-key-alias "$ALIAS" \
