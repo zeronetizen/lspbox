@@ -56,11 +56,25 @@ public class Loader implements IXposedHookLoadPackage {
                 return;
             }
             JSONArray modules = config.optJSONArray("modules");
-            if (modules == null) return;
+            if (modules == null) {
+                log("I", "config has no modules for " + lpparam.packageName);
+                return;
+            }
+            log("I", "config modules=" + modules.length()
+                    + " for " + lpparam.packageName);
             for (int i = 0; i < modules.length(); i++) {
                 JSONObject m = modules.optJSONObject(i);
-                if (m == null || !m.optBoolean("enabled", false)) continue;
-                if (!inScope(m.optJSONArray("scope"), lpparam.packageName)) continue;
+                if (m == null) continue;
+                if (!m.optBoolean("enabled", false)) {
+                    log("I", "module disabled: " + m.optString("file"));
+                    continue;
+                }
+                if (!inScope(m.optJSONArray("scope"), lpparam.packageName)) {
+                    log("I", "module out of scope for " + lpparam.packageName
+                            + ": " + m.optString("file")
+                            + " scope=" + m.optJSONArray("scope"));
+                    continue;
+                }
                 String file = m.optString("file", "");
                 if (file.isEmpty()) continue;
                 loadModule(file.startsWith("/") ? new File(file) : new File(MODULE_DIR, file), lpparam);
