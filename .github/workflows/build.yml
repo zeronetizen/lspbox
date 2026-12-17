@@ -19,7 +19,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Build manager APK
         run: |
@@ -75,7 +75,7 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.SIGNING_KEYSTORE_PASS }}
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
-          GBOX_BASE_URL: ${{ vars.GBOX_BASE_URL || 'https://agile-files.gboxlab.com/GBox-1.8.5.00-1080500-7973039-website.apk' }}
+          GBOX_BASE_URL: ${{ vars.GBOX_BASE_URL || 'https://github.com/zeronetizen/lspbox/releases/download/base-gbox-1.8.5/gbox-base.apk' }}
         run: |
           set -e
           curl -fL -o build/gbox-base.apk "$GBOX_BASE_URL"
