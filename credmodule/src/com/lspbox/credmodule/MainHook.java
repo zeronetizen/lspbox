@@ -500,6 +500,15 @@ public class MainHook implements IXposedHookLoadPackage {
                     request = arg;
                 }
             }
+            StringBuilder shapes = new StringBuilder();
+            for (Object arg : args) {
+                shapes.append(arg == null ? "null"
+                        : arg.getClass().getName()).append(" ");
+            }
+            log("call args: " + shapes
+                    + "ctx=" + (ctx != null)
+                    + " callback=" + (callback != null)
+                    + " request=" + (request != null));
             if (ctx == null || callback == null) {
                 log("unrecognized call shape, passing through");
                 return;
@@ -508,8 +517,12 @@ public class MainHook implements IXposedHookLoadPackage {
             log((create ? "create" : "get") + " request in "
                     + ctx.getPackageName() + " json="
                     + (json == null ? "missing" : json.length() + " chars"));
-            if (json == null) return;
             param.setResult(null);
+            if (json == null) {
+                deliver(callback, executor, null,
+                        new RuntimeException("request json missing"));
+                return;
+            }
             final Context fctx = ctx;
             final Object fexecutor = executor;
             final Object fcallback = callback;
