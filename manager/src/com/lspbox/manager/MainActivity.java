@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
             "https://github.com/zeronetizen/lspbox/releases/download/";
 
     private TextView status;
+    private List<ModuleEntry> moduleEntries;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -208,7 +209,8 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(48, 48, 48, 48);
-        List<ModuleEntry> entries = scanModules();
+        if (moduleEntries == null) moduleEntries = scanModules();
+        List<ModuleEntry> entries = moduleEntries;
         if (entries.isEmpty()) {
             TextView tv = new TextView(this);
             tv.setText("空间内没有已安装的模块。先把模块 APK 装进本体空间。");
@@ -221,11 +223,13 @@ public class MainActivity extends Activity {
             root.addView(tv);
             e.enabledBox = new CheckBox(this);
             e.enabledBox.setText("启用");
-            e.enabledBox.setChecked(true);
+            e.enabledBox.setChecked(e.enabledBox == null
+                    || e.enabledBox.isChecked());
             root.addView(e.enabledBox);
             e.scopeEdit = new EditText(this);
             e.scopeEdit.setHint("作用域包名，逗号分隔");
-            e.scopeEdit.setText(e.scope);
+            e.scopeEdit.setText(e.scopeEdit == null ? e.scope
+                    : e.scopeEdit.getText().toString());
             root.addView(e.scopeEdit);
             Button pickScope = new Button(this);
             pickScope.setText("勾选作用域应用");
