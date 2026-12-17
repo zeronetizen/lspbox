@@ -105,6 +105,24 @@ public class Loader implements IXposedHookLoadPackage {
                 if (text.contains("HMS") || text.contains("Hms")
                         || text.contains("华为")) {
                     dialog.dismiss();
+                    // The HMS prompt lives in a transparent BridgeActivity;
+                    // dismissing only the dialog leaves that window on top.
+                    android.content.Context ctx = dialog.getContext();
+                    while (ctx instanceof android.content.ContextWrapper
+                            && !(ctx instanceof android.app.Activity)) {
+                        ctx = ((android.content.ContextWrapper) ctx)
+                                .getBaseContext();
+                    }
+                    if (ctx instanceof android.app.Activity) {
+                        android.app.Activity host =
+                                (android.app.Activity) ctx;
+                        String name = host.getClass().getName();
+                        if (name.startsWith("com.huawei.")) {
+                            log("I", "hms dialog suppressed, finishing "
+                                    + name);
+                            host.finish();
+                        }
+                    }
                 }
             } catch (Throwable ignored) {
             }
@@ -124,7 +142,7 @@ public class Loader implements IXposedHookLoadPackage {
         }
     }
 
-    private void log(String level, String msg) {
+    private static void log(String level, String msg) {
         Log.i(TAG, msg);
         try {
             //noinspection ResultOfMethodCallIgnored
