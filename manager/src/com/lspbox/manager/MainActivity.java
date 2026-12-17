@@ -252,7 +252,7 @@ public class MainActivity extends Activity {
                 String asset = body ? "lspbox-gbox.apk" : "lspbox-manager.apk";
                 String apkUrl = DOWNLOAD_BASE + "v" + latest + "/" + asset;
                 setStatus("发现新版 " + latest + "，正在下载…");
-                File apk = download(apkUrl, (body ? "lspbox-gbox-" : "lspbox-manager-") + latest + ".apk");
+                File apk = downloadWithFallback(apkUrl, (body ? "lspbox-gbox-" : "lspbox-manager-") + latest + ".apk");
                 setStatus("下载完成，正在拉起安装…");
                 if (body) {
                     getSharedPreferences("lspbox", MODE_PRIVATE).edit()
@@ -316,6 +316,21 @@ public class MainActivity extends Activity {
         } finally {
             conn.disconnect();
         }
+    }
+
+    private File downloadWithFallback(String url, String fileName) throws Exception {
+        String[] prefixes = {"https://gh-proxy.com/", ""};
+        Exception last = null;
+        for (String prefix : prefixes) {
+            try {
+                return download(prefix + url, fileName);
+            } catch (Exception e) {
+                last = e;
+                setStatus("下载失败（" + (prefix.isEmpty() ? "直连" : "镜像")
+                        + "）：" + e.getMessage() + "，换线路重试…");
+            }
+        }
+        throw last;
     }
 
     private File download(String url, String fileName) throws Exception {
