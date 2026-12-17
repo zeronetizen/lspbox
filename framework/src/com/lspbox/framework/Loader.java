@@ -18,6 +18,8 @@ import java.util.zip.ZipFile;
 
 import dalvik.system.DexClassLoader;
 import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
@@ -44,6 +46,9 @@ public class Loader implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         log("I", "load pkg=" + lpparam.packageName
                 + " process=" + lpparam.processName);
+        if ("com.gbox.android".equals(lpparam.packageName)) {
+            hookDialogFilter(lpparam);
+        }
         try {
             JSONObject config = readConfig();
             if (config == null) {
@@ -62,6 +67,46 @@ public class Loader implements IXposedHookLoadPackage {
             }
         } catch (Throwable t) {
             log("E", "loader failed" + ": " + t);
+        }
+    }
+
+    private void hookDialogFilter(XC_LoadPackage.LoadPackageParam lpparam) {
+        try {
+            XposedHelpers.findAndHookMethod(android.app.Dialog.class, "show",
+                    new DialogHook());
+            log("I", "dialog filter hooked");
+        } catch (Throwable t) {
+            log("W", "dialog filter failed: " + t);
+        }
+    }
+
+    static class DialogHook extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                android.app.Dialog dialog = (android.app.Dialog) param.thisObject;
+                StringBuilder sb = new StringBuilder();
+                collectText(dialog.getWindow().getDecorView(), sb);
+                String text = sb.toString();
+                if (text.contains("HMS") || text.contains("Hms")
+                        || text.contains("华为")) {
+                    dialog.dismiss();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private void collectText(android.view.View view, StringBuilder sb) {
+            if (view instanceof android.widget.TextView) {
+                CharSequence t = ((android.widget.TextView) view).getText();
+                if (t != null) sb.append(t).append(' ');
+            }
+            if (view instanceof android.view.ViewGroup) {
+                android.view.ViewGroup group = (android.view.ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    collectText(group.getChildAt(i), sb);
+                }
+            }
         }
     }
 
