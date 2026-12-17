@@ -181,8 +181,11 @@ public class MainHook implements IXposedHookLoadPackage {
                             && m.getParameterTypes().length == 4
                             && Context.class.isAssignableFrom(
                                     m.getParameterTypes()[1])
-                            && m.getParameterTypes()[3].getName()
+                            && (m.getParameterTypes()[3].getName()
                                     .contains("Continuation")
+                                || findMethod(
+                                    m.getParameterTypes()[3],
+                                    "resumeWith", 1) != null)
                             && m.getReturnType() == Object.class
                             && requestLike(m.getParameterTypes()[2])) {
                         log("entry candidate " + name + "."
