@@ -629,25 +629,34 @@ public class MainActivity extends Activity {
         return Math.max(1, Math.min(32, n));
     }
 
+    // Dynamic pieces: the file is split into many small pieces and each
+    // worker pulls the next piece when it finishes one, so fast
+    // connections take more pieces and the tail is at most one piece
+    // instead of one whole static chunk. Resume state is per piece.
     private void downloadParallel(String url, File out, long total,
                                   String fileName) throws Exception {
         int threads = downloadThreads();
-        long chunk = (total + threads - 1) / threads;
+        long pieceSize = Math.max(256L * 1024,
+                Math.min(2L * 1024 * 1024, total / (threads * 8L)));
+        int pieces = (int) ((total + pieceSize - 1) / pieceSize);
         File part = new File(out.getAbsolutePath() + ".part");
         File stateFile = new File(out.getAbsolutePath() + ".state");
-        long[] chunkDone = new long[threads];
+        long[] pieceDone = new long[pieces];
         boolean resume = part.isFile() && part.length() == total
                 && stateFile.isFile();
         if (resume) {
             try {
-                String[] parts = new String(java.nio.file.Files.readAllBytes(
-                        stateFile.toPath()), StandardCharsets.UTF_8).trim().split(",");
-                if (parts.length != threads + 1
-                        || Long.parseLong(parts[0]) != total) {
+                String[] parts = new String(java.nio.file.Files
+                        .readAllBytes(stateFile.toPath()),
+                        StandardCharsets.UTF_8).trim().split(",");
+                if (parts.length != pieces + 3
+                        || !"v2".equals(parts[0])
+                        || Long.parseLong(parts[1]) != total
+                        || Long.parseLong(parts[2]) != pieceSize) {
                     resume = false;
                 } else {
-                    for (int i = 0; i < threads; i++) {
-                        chunkDone[i] = Long.parseLong(parts[i + 1]);
+                    for (int i = 0; i < pieces; i++) {
+                        pieceDone[i] = Long.parseLong(parts[i + 3]);
                     }
                 }
             } catch (Exception e) {
@@ -658,54 +667,57 @@ public class MainActivity extends Activity {
             try (RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
                 raf.setLength(total);
             }
-            java.util.Arrays.fill(chunkDone, 0);
+            java.util.Arrays.fill(pieceDone, 0);
         } else {
             setStatus("断点续下 " + fileName + "…");
         }
         AtomicLong done = new AtomicLong(0);
-        for (long d : chunkDone) done.addAndGet(d);
+        for (long d : pieceDone) done.addAndGet(d);
+        java.util.concurrent.atomic.AtomicInteger nextPiece =
+                new java.util.concurrent.atomic.AtomicInteger(0);
         Exception[] errors = new Exception[threads];
         Thread[] workers = new Thread[threads];
         Object stateLock = new Object();
+        long[] lastStateWrite = {0};
         for (int i = 0; i < threads; i++) {
             final int idx = i;
-            final long start = i * chunk + chunkDone[i];
-            final long end = Math.min(total - 1, (i + 1) * chunk - 1);
-            if (start > end) continue;
             workers[i] = new Thread(() -> {
                 try {
-                    HttpURLConnection conn = (HttpURLConnection)
-                            new URL(url).openConnection();
-                    conn.setConnectTimeout(30000);
-                    conn.setReadTimeout(300000);
-                    conn.setRequestProperty("User-Agent", "lspbox-manager");
-                    conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
-                    int code = conn.getResponseCode();
-                    if (code != 206) throw new Exception("HTTP " + code);
-                    try (InputStream in = conn.getInputStream();
-                         RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
-                        raf.seek(start);
-                        byte[] buf = new byte[64 * 1024];
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            raf.write(buf, 0, n);
-                            chunkDone[idx] += n;
-                            long d = done.addAndGet(n);
-                            synchronized (stateLock) {
-                                StringBuilder sb = new StringBuilder()
-                                        .append(total);
-                                for (long cd : chunkDone) sb.append(",").append(cd);
-                                try (FileWriter w = new FileWriter(stateFile)) {
-                                    w.write(sb.toString());
-                                } catch (Exception ignored) {
-                                }
+                    int piece;
+                    while ((piece = nextPiece.getAndIncrement()) < pieces) {
+                        long pieceStart = piece * pieceSize;
+                        long pieceEnd = Math.min(total - 1,
+                                pieceStart + pieceSize - 1);
+                        long pieceLen = pieceEnd - pieceStart + 1;
+                        if (pieceDone[piece] >= pieceLen) continue;
+                        final int pieceIdx = piece;
+                        Exception lastError = null;
+                        for (int attempt = 0; attempt < 3; attempt++) {
+                            try {
+                                downloadPiece(url, part,
+                                        pieceStart + pieceDone[piece],
+                                        pieceEnd, n -> {
+                                            pieceDone[pieceIdx] += n;
+                                            long d = done.addAndGet(n);
+                                            setStatus("正在下载 " + fileName
+                                                    + "：" + (d * 100 / total)
+                                                    + "% (" + (d / 1024)
+                                                    + "/" + (total / 1024)
+                                                    + " KB)");
+                                        });
+                                lastError = null;
+                                break;
+                            } catch (Exception e) {
+                                lastError = e;
                             }
-                            setStatus("正在下载 " + fileName + "："
-                                    + (d * 100 / total) + "% (" + (d / 1024)
-                                    + "/" + (total / 1024) + " KB)");
                         }
-                    } finally {
-                        conn.disconnect();
+                        synchronized (stateLock) {
+                            writeDownloadState(stateFile, total, pieceSize,
+                                    pieceDone);
+                            lastStateWrite[0] =
+                                    System.currentTimeMillis();
+                        }
+                        if (lastError != null) throw lastError;
                     }
                 } catch (Exception e) {
                     errors[idx] = e;
@@ -722,6 +734,45 @@ public class MainActivity extends Activity {
         if (!part.renameTo(out)) throw new Exception("rename failed");
         //noinspection ResultOfMethodCallIgnored
         stateFile.delete();
+    }
+
+    private interface ProgressSink {
+        void onBytes(long n);
+    }
+
+    private void downloadPiece(String url, File part, long start, long end,
+                               ProgressSink sink) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection)
+                new URL(url).openConnection();
+        conn.setConnectTimeout(30000);
+        conn.setReadTimeout(300000);
+        conn.setRequestProperty("User-Agent", "lspbox-manager");
+        conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
+        int code = conn.getResponseCode();
+        if (code != 206) throw new Exception("HTTP " + code);
+        try (InputStream in = conn.getInputStream();
+             RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
+            raf.seek(start);
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                raf.write(buf, 0, n);
+                sink.onBytes(n);
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private void writeDownloadState(File stateFile, long total,
+                                    long pieceSize, long[] pieceDone) {
+        StringBuilder sb = new StringBuilder("v2,")
+                .append(total).append(",").append(pieceSize);
+        for (long d : pieceDone) sb.append(",").append(d);
+        try (FileWriter w = new FileWriter(stateFile)) {
+            w.write(sb.toString());
+        } catch (Exception ignored) {
+        }
     }
 
     private void downloadSingle(String url, File out, long total,
