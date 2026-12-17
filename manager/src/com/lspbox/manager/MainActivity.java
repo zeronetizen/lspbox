@@ -416,7 +416,7 @@ public class MainActivity extends Activity {
 
     private void downloadParallel(String url, File out, long total,
                                   String fileName) throws Exception {
-        int threads = 4;
+        int threads = 8;
         long chunk = (total + threads - 1) / threads;
         File part = new File(out.getAbsolutePath() + ".part");
         File stateFile = new File(out.getAbsolutePath() + ".state");
