@@ -120,6 +120,22 @@ jobs:
           $BT/apksigner verify build/lspbox-testmodule.apk
           sha256sum build/lspbox-testmodule.apk
 
+      - name: Build A app and A module APKs
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.SIGNING_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+        run: |
+          set -e
+          echo "$KEYSTORE_B64" | base64 -d > build/signing.keystore
+          bash scripts/build-apk.sh aapp/src aapp/AndroidManifest.xml - \
+            build/lspbox-aapp.apk build/signing.keystore \
+            "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEY_PASS"
+          bash scripts/build-apk.sh amodule/src amodule/AndroidManifest.xml amodule/assets \
+            build/lspbox-amodule.apk build/signing.keystore \
+            "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEY_PASS" framework/src/de
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -128,3 +144,5 @@ jobs:
             build/lspbox-manager.apk
             build/lspbox-gbox.apk
             build/lspbox-testmodule.apk
+            build/lspbox-aapp.apk
+            build/lspbox-amodule.apk
