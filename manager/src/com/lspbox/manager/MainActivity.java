@@ -89,6 +89,32 @@ public class MainActivity extends Activity {
         modules.setOnClickListener(v -> showModules());
         root.addView(modules);
 
+        TextView threadLabel = new TextView(this);
+        threadLabel.setText("下载线程数（1-32，改完点保存，下次下载生效；改线程数后旧断点会重下）");
+        threadLabel.setPadding(0, 48, 0, 8);
+        root.addView(threadLabel);
+
+        EditText threadEdit = new EditText(this);
+        threadEdit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        threadEdit.setText(String.valueOf(downloadThreads()));
+        root.addView(threadEdit);
+
+        Button saveThreads = new Button(this);
+        saveThreads.setText("保存下载线程数");
+        saveThreads.setOnClickListener(v -> {
+            try {
+                int n = Integer.parseInt(threadEdit.getText().toString().trim());
+                n = Math.max(1, Math.min(32, n));
+                getSharedPreferences("lspbox", MODE_PRIVATE).edit()
+                        .putInt("download_threads", n).apply();
+                threadEdit.setText(String.valueOf(n));
+                setStatus("下载线程数已保存：" + n);
+            } catch (Exception e) {
+                setStatus("线程数填数字 1-32");
+            }
+        });
+        root.addView(saveThreads);
+
         setContentView(root);
     }
 
@@ -571,9 +597,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int downloadThreads() {
+        int n = getSharedPreferences("lspbox", MODE_PRIVATE)
+                .getInt("download_threads", 8);
+        return Math.max(1, Math.min(32, n));
+    }
+
     private void downloadParallel(String url, File out, long total,
                                   String fileName) throws Exception {
-        int threads = 8;
+        int threads = downloadThreads();
         long chunk = (total + threads - 1) / threads;
         File part = new File(out.getAbsolutePath() + ".part");
         File stateFile = new File(out.getAbsolutePath() + ".state");
