@@ -69,6 +69,11 @@ public class MainActivity extends Activity {
         bodyUpdate.setOnClickListener(v -> checkUpdate(true));
         root.addView(bodyUpdate);
 
+        Button moduleUpdate = new Button(this);
+        moduleUpdate.setText("检查模块更新");
+        moduleUpdate.setOnClickListener(v -> checkModuleUpdates());
+        root.addView(moduleUpdate);
+
         Button viewLog = new Button(this);
         viewLog.setText("查看日志");
         viewLog.setOnClickListener(v -> showLog());
@@ -513,6 +518,114 @@ public class MainActivity extends Activity {
                 setStatus("检查更新失败：" + e.getMessage());
             }
         }).start();
+    }
+
+
+    // Modules shipped in our own releases, by package name:
+    // {versions.json component, release asset file name}.
+    private static final String[][] KNOWN_MODULES = {
+            {"com.lspbox.okmodule", "okmodule", "lspbox-okmodule.apk"},
+            {"com.lspbox.testmodule", "testmodule",
+                    "lspbox-testmodule.apk"},
+            {"com.lspbox.amodule", "amodule", "lspbox-amodule.apk"},
+    };
+
+    private void checkModuleUpdates() {
+        setStatus("正在检查模块更新…");
+        new Thread(() -> {
+            try {
+                String tag = latestTag();
+                List<ModuleEntry> entries = scanModules();
+                StringBuilder report = new StringBuilder();
+                for (String[] known : KNOWN_MODULES) {
+                    ModuleEntry current = null;
+                    for (ModuleEntry e : entries) {
+                        if (e.pkg.equals(known[0])) current = e;
+                    }
+                    if (current == null) continue;
+                    String latest = componentVersion(tag, known[1]);
+                    if (latest.isEmpty()
+                            || compareVersion(latest,
+                                    current.version == null
+                                            ? "0.0.0" : current.version)
+                                    <= 0) {
+                        report.append(known[1]).append(" 已是最新（")
+                                .append(current.version).append("）\n");
+                        continue;
+                    }
+                    setStatus("发现模块新版 " + known[1] + " " + latest
+                            + "，正在下载…");
+                    File apk = downloadWithFallback(DOWNLOAD_BASE + "v"
+                            + tag + "/" + known[2], known[2]);
+                    installModuleFile(apk, known[0], known[2]);
+                    report.append(known[1]).append(" 已更新到 ")
+                            .append(latest).append("\n");
+                }
+                moduleEntries = null;
+                if (report.length() == 0) {
+                    setStatus("没有可更新的已知模块");
+                } else {
+                    setStatus(report.toString().trim()
+                            + "\n重启目标应用后生效");
+                }
+            } catch (Exception e) {
+                setStatus("检查模块更新失败：" + e.getMessage());
+            }
+        }).start();
+    }
+
+    // Replace same-package module files in the modules directory with the
+    // downloaded one and point config.json at the new path, preserving
+    // enabled/scope settings.
+    private void installModuleFile(File apk, String pkg, String fileName)
+            throws Exception {
+        File modDir = new File("/sdcard/lspbox/modules");
+        //noinspection ResultOfMethodCallIgnored
+        modDir.mkdirs();
+        File dest = new File(modDir, fileName);
+        List<String> oldPaths = new ArrayList<>();
+        File[] files = modDir.listFiles((d, n) -> n.endsWith(".apk"));
+        if (files != null) {
+            for (File f : files) {
+                PackageInfo pi = getPackageManager()
+                        .getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                if (pi != null && pkg.equals(pi.packageName)) {
+                    oldPaths.add(f.getAbsolutePath());
+                    if (!f.equals(dest)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
+        }
+        java.nio.file.Files.copy(apk.toPath(), dest.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        File configFile = new File("/sdcard/lspbox/config.json");
+        if (configFile.isFile() && !oldPaths.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(
+                    new InputStreamReader(
+                            new java.io.FileInputStream(configFile),
+                            StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            }
+            JSONObject config = new JSONObject(sb.toString());
+            JSONArray arr = config.optJSONArray("modules");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject m = arr.optJSONObject(i);
+                    if (m != null
+                            && oldPaths.contains(m.optString("file"))) {
+                        m.put("file", dest.getAbsolutePath());
+                    }
+                }
+                try (java.io.FileWriter w =
+                             new java.io.FileWriter(configFile)) {
+                    w.write(config.toString());
+                }
+            }
+        }
     }
 
     private String componentVersion(String tag, String component) {
