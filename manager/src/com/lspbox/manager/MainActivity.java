@@ -4,7 +4,11 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.webkit.WebView;
 import android.widget.ScrollView;
@@ -16,6 +20,9 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -42,7 +49,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         status = new TextView(this);
-        status.setText("模块列表 / 启用开关 / 作用域（待实现）");
+        status.setText("模块管理");
         status.setTextSize(16);
         status.setPadding(0, 32, 0, 32);
         root.addView(status);
@@ -67,7 +74,106 @@ public class MainActivity extends Activity {
         report.setOnClickListener(v -> reportLog());
         root.addView(report);
 
+        Button modules = new Button(this);
+        modules.setText("模块列表");
+        modules.setOnClickListener(v -> showModules());
+        root.addView(modules);
+
         setContentView(root);
+    }
+
+    private static class ModuleEntry {
+        String pkg;
+        String label;
+        String apkPath;
+        String scope;
+        CheckBox enabledBox;
+        EditText scopeEdit;
+    }
+
+    private List<ModuleEntry> scanModules() {
+        List<ModuleEntry> out = new ArrayList<>();
+        for (PackageInfo pi : getPackageManager().getInstalledPackages(
+                android.content.pm.PackageManager.GET_META_DATA)) {
+            ApplicationInfo ai = pi.applicationInfo;
+            if (ai == null || ai.metaData == null) continue;
+            if (!ai.metaData.getBoolean("xposedmodule", false)) continue;
+            if (pi.packageName.equals(getPackageName())) continue;
+            ModuleEntry e = new ModuleEntry();
+            e.pkg = pi.packageName;
+            e.label = String.valueOf(ai.loadLabel(getPackageManager()));
+            e.apkPath = ai.sourceDir;
+            Object scope = ai.metaData.get("xposedscope");
+            e.scope = scope == null ? "" : String.valueOf(scope);
+            out.add(e);
+        }
+        return out;
+    }
+
+    private void showModules() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(48, 48, 48, 48);
+        List<ModuleEntry> entries = scanModules();
+        if (entries.isEmpty()) {
+            TextView tv = new TextView(this);
+            tv.setText("空间内没有已安装的模块。先把模块 APK 装进本体空间。");
+            root.addView(tv);
+        }
+        for (ModuleEntry e : entries) {
+            TextView tv = new TextView(this);
+            tv.setText(e.label + " (" + e.pkg + ")");
+            tv.setTextSize(16);
+            root.addView(tv);
+            e.enabledBox = new CheckBox(this);
+            e.enabledBox.setText("启用");
+            e.enabledBox.setChecked(true);
+            root.addView(e.enabledBox);
+            e.scopeEdit = new EditText(this);
+            e.scopeEdit.setHint("作用域包名，逗号分隔");
+            e.scopeEdit.setText(e.scope);
+            root.addView(e.scopeEdit);
+        }
+        Button save = new Button(this);
+        save.setText("保存配置");
+        save.setOnClickListener(v -> saveConfig(entries));
+        root.addView(save);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    private void saveConfig(List<ModuleEntry> entries) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (ModuleEntry e : entries) {
+                JSONObject m = new JSONObject();
+                m.put("file", e.apkPath);
+                m.put("enabled", e.enabledBox.isChecked());
+                JSONArray scope = new JSONArray();
+                for (String pkg : e.scopeEdit.getText().toString().split(",")) {
+                    String t = pkg.trim();
+                    if (!t.isEmpty()) scope.put(t);
+                }
+                m.put("scope", scope);
+                arr.put(m);
+            }
+            JSONObject config = new JSONObject();
+            config.put("modules", arr);
+            File dir = new File("/sdcard/lspbox");
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            try (FileWriter w = new FileWriter(new File(dir, "config.json"))) {
+                w.write(config.toString());
+            }
+            android.widget.Toast.makeText(this,
+                    "配置已保存，重启目标应用生效",
+                    android.widget.Toast.LENGTH_LONG).show();
+        } catch (Exception ex) {
+            android.widget.Toast.makeText(this,
+                    "保存失败：" + ex.getMessage(),
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private String readLog() {

@@ -8,6 +8,7 @@
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription"
             android:value="Demo module for A app" />
+        <meta-data android:name="xposedscope" android:value="com.lspbox.aapp" />
         <meta-data android:name="xposedminversion" android:value="82" />
     </application>
 </manifest>

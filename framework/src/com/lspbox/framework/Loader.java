@@ -58,7 +58,7 @@ public class Loader implements IXposedHookLoadPackage {
                 if (!inScope(m.optJSONArray("scope"), lpparam.packageName)) continue;
                 String file = m.optString("file", "");
                 if (file.isEmpty()) continue;
-                loadModule(new File(MODULE_DIR, file), lpparam);
+                loadModule(file.startsWith("/") ? new File(file) : new File(MODULE_DIR, file), lpparam);
             }
         } catch (Throwable t) {
             log("E", "loader failed" + ": " + t);
