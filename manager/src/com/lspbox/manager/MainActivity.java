@@ -32,7 +32,9 @@ import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
     private static final String RELEASES_URL =
-            "https://api.github.com/repos/zeronetizen/lspbox/releases/latest";
+            "https://github.com/zeronetizen/lspbox/releases/latest";
+    private static final String DOWNLOAD_BASE =
+            "https://github.com/zeronetizen/lspbox/releases/download/";
 
     private TextView status;
 
@@ -240,20 +242,15 @@ public class MainActivity extends Activity {
         setStatus("正在检查更新…");
         new Thread(() -> {
             try {
-                JSONObject release = new JSONObject(fetchText(RELEASES_URL));
-                String tag = release.optString("tag_name", "");
-                String latest = tag.startsWith("v") ? tag.substring(1) : tag;
+                String latest = latestTag();
                 String current = body ? bodyVersion() : currentVersion();
                 if (latest.isEmpty() || compareVersion(latest, current) <= 0) {
                     setStatus("已是最新版（当前 " + current
                             + (latest.isEmpty() ? "" : "，最新 " + latest) + "）");
                     return;
                 }
-                String apkUrl = findApkUrl(release.optJSONArray("assets"), body);
-                if (apkUrl == null) {
-                    setStatus("发现新版 " + latest + "，但 Release 里没有 APK");
-                    return;
-                }
+                String asset = body ? "lspbox-gbox.apk" : "lspbox-manager.apk";
+                String apkUrl = DOWNLOAD_BASE + "v" + latest + "/" + asset;
                 setStatus("发现新版 " + latest + "，正在下载…");
                 File apk = download(apkUrl, (body ? "lspbox-gbox-" : "lspbox-manager-") + latest + ".apk");
                 setStatus("下载完成，正在拉起安装…");
@@ -266,6 +263,22 @@ public class MainActivity extends Activity {
                 setStatus("检查更新失败：" + e.getMessage());
             }
         }).start();
+    }
+
+    private String latestTag() throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(RELEASES_URL).openConnection();
+        conn.setInstanceFollowRedirects(false);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", "lspbox-manager");
+        int code = conn.getResponseCode();
+        String location = conn.getHeaderField("Location");
+        conn.disconnect();
+        if ((code == 301 || code == 302) && location != null) {
+            String tag = location.substring(location.lastIndexOf('/') + 1);
+            return tag.startsWith("v") ? tag.substring(1) : tag;
+        }
+        throw new Exception("HTTP " + code);
     }
 
     private String findApkUrl(JSONArray assets, boolean body) {
