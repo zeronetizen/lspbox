@@ -316,8 +316,22 @@ public class MainActivity extends Activity {
              FileOutputStream fos = new FileOutputStream(out)) {
             byte[] buf = new byte[64 * 1024];
             int n;
+            long total = conn.getContentLengthLong();
+            long done = 0;
+            int lastPct = -1;
             while ((n = in.read(buf)) > 0) {
                 fos.write(buf, 0, n);
+                done += n;
+                if (total > 0) {
+                    int pct = (int) (done * 100 / total);
+                    if (pct != lastPct) {
+                        lastPct = pct;
+                        setStatus("正在下载 " + fileName + "：" + pct + "% ("
+                                + (done / 1024) + "/" + (total / 1024) + " KB)");
+                    }
+                } else {
+                    setStatus("正在下载 " + fileName + "：" + (done / 1024) + " KB");
+                }
             }
         } finally {
             conn.disconnect();
