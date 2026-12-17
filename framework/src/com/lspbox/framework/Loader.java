@@ -1,0 +1,136 @@
+package com.lspbox.framework;
+
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import dalvik.system.DexClassLoader;
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+/**
+ * Resident runtime loader inside GBox.
+ *
+ * On each container app process start, reads the shared config file
+ * (/sdcard/lspbox/config.json) written by the manager app and loads
+ * enabled modules whose scope covers the starting package.
+ *
+ * Config format:
+ * {"modules":[{"file":"example.apk","enabled":true,"scope":["com.example.app"]}]}
+ * Module files live in /sdcard/lspbox/modules/. A module is a standard
+ * legacy module APK: assets/xposed_init names the entry class, which
+ * implements IXposedHookLoadPackage.
+ */
+public class Loader implements IXposedHookLoadPackage {
+    private static final String TAG = "LSPBox";
+    private static final File BASE_DIR = new File("/sdcard/lspbox");
+    private static final File MODULE_DIR = new File(BASE_DIR, "modules");
+    private static final File CONFIG_FILE = new File(BASE_DIR, "config.json");
+
+    @Override
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
+        Log.i(TAG, "load pkg=" + lpparam.packageName
+                + " process=" + lpparam.processName);
+        try {
+            JSONObject config = readConfig();
+            if (config == null) {
+                Log.i(TAG, "no config at " + CONFIG_FILE + ", nothing to load");
+                return;
+            }
+            JSONArray modules = config.optJSONArray("modules");
+            if (modules == null) return;
+            for (int i = 0; i < modules.length(); i++) {
+                JSONObject m = modules.optJSONObject(i);
+                if (m == null || !m.optBoolean("enabled", false)) continue;
+                if (!inScope(m.optJSONArray("scope"), lpparam.packageName)) continue;
+                String file = m.optString("file", "");
+                if (file.isEmpty()) continue;
+                loadModule(new File(MODULE_DIR, file), lpparam);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "loader failed", t);
+        }
+    }
+
+    private boolean inScope(JSONArray scope, String pkg) {
+        if (scope == null) return false;
+        for (int i = 0; i < scope.length(); i++) {
+            if (pkg.equals(scope.optString(i))) return true;
+        }
+        return false;
+    }
+
+    private JSONObject readConfig() {
+        if (!CONFIG_FILE.isFile()) return null;
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new FileInputStream(CONFIG_FILE), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+        } catch (Throwable t) {
+            Log.e(TAG, "read config failed", t);
+            return null;
+        }
+        try {
+            return new JSONObject(sb.toString());
+        } catch (Throwable t) {
+            Log.e(TAG, "parse config failed", t);
+            return null;
+        }
+    }
+
+    private void loadModule(File apk, XC_LoadPackage.LoadPackageParam lpparam) {
+        try {
+            if (!apk.isFile()) {
+                Log.w(TAG, "module file missing: " + apk);
+                return;
+            }
+            String entry = readEntryClass(apk);
+            if (entry == null) {
+                Log.w(TAG, "no entry class in " + apk.getName());
+                return;
+            }
+            File optDir = new File(BASE_DIR, "opt");
+            //noinspection ResultOfMethodCallIgnored
+            optDir.mkdirs();
+            DexClassLoader cl = new DexClassLoader(
+                    apk.getAbsolutePath(), optDir.getAbsolutePath(), null,
+                    lpparam.classLoader);
+            Class<?> cls = cl.loadClass(entry);
+            Object instance = cls.newInstance();
+            if (instance instanceof IXposedHookLoadPackage) {
+                ((IXposedHookLoadPackage) instance).handleLoadPackage(lpparam);
+                Log.i(TAG, "loaded module " + apk.getName()
+                        + " into " + lpparam.packageName);
+            } else {
+                Log.w(TAG, "entry class does not implement loader interface: "
+                        + entry);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "load module failed: " + apk.getName(), t);
+        }
+    }
+
+    private String readEntryClass(File apk) {
+        try (ZipFile zip = new ZipFile(apk)) {
+            ZipEntry e = zip.getEntry("assets/xposed_init");
+            if (e == null) return null;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    zip.getInputStream(e), "UTF-8"))) {
+                String line = r.readLine();
+                return line == null ? null : line.trim();
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "read entry class failed", t);
+            return null;
+        }
+    }
+}
