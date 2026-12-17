@@ -312,7 +312,16 @@ public class MainHook implements IXposedHookLoadPackage {
                         break;
                     }
                 }
-                if (peek == null) return;
+                if (peek == null) {
+                    // peekBody inlined away: scan response object
+                    // graph for buffered JSON bytes, non-consuming.
+                    java.util.Set<Object> seen =
+                            java.util.Collections.newSetFromMap(
+                                    new java.util.IdentityHashMap<>());
+                    String found = scanJsonBytes(response, 0, seen);
+                    log("resp body scan: " + found);
+                    return;
+                }
                 peek.setAccessible(true);
                 Object body = peek.invoke(response, 4096L);
                 if (body == null) return;
@@ -331,6 +340,44 @@ public class MainHook implements IXposedHookLoadPackage {
             } catch (Throwable t) {
                 log("resp body read failed: " + t);
             }
+        }
+
+        private String scanJsonBytes(Object obj, int depth,
+                                     java.util.Set<Object> seen) {
+            if (obj == null || depth > 5 || !seen.add(obj)) {
+                return null;
+            }
+            if (obj instanceof byte[]) {
+                String text = new String((byte[]) obj,
+                        java.nio.charset.StandardCharsets.UTF_8);
+                int i = text.indexOf('{');
+                if (i >= 0 && text.indexOf('}') > i) {
+                    int end = Math.min(text.length(), i + 300);
+                    return text.substring(i, end)
+                            .replaceAll("[^\\x20-\\x7E]", ".");
+                }
+                return null;
+            }
+            Class<?> c = obj.getClass();
+            if (c.isPrimitive() || c.getName().startsWith("java.lang")) {
+                return null;
+            }
+            for (Field f : allFields(c)) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(obj);
+                    if (v == null) continue;
+                    if (v instanceof byte[]
+                            || !v.getClass().getName()
+                                    .startsWith("java.lang")) {
+                        String r = scanJsonBytes(v, depth + 1, seen);
+                        if (r != null) return r;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return null;
         }
 
         private Object maybeRewrite(Object request) {
