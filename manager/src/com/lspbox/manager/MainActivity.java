@@ -476,37 +476,44 @@ public class MainActivity extends Activity {
         });
         refresh.setOnClickListener(v -> showLog());
         searchEdit.addTextChangedListener(
-                new android.text.TextWatcher() {
-                    @Override
-                    public void beforeTextChanged(CharSequence s, int a,
-                                                  int b, int c) {
-                    }
-
-                    @Override
-                    public void onTextChanged(CharSequence s, int a,
-                                              int b, int c) {
-                    }
-
-                    @Override
-                    public void afterTextChanged(
-                            android.text.Editable e) {
-                        String needle = e.toString().trim()
-                                .toLowerCase();
-                        if (needle.isEmpty()) {
-                            tv.setText(log);
-                            return;
-                        }
-                        StringBuilder sb = new StringBuilder();
-                        for (String line : log.split("\\n")) {
-                            if (line.toLowerCase().contains(needle)) {
-                                sb.append(line).append("\n");
-                            }
-                        }
-                        tv.setText(sb.length() == 0
-                                ? "没有匹配行" : sb.toString());
-                    }
-                });
+                new LogSearchWatcher(tv, log));
         setContentView(root);
+    }
+
+
+    static class LogSearchWatcher implements android.text.TextWatcher {
+        private final TextView tv;
+        private final String log;
+
+        LogSearchWatcher(TextView tv, String log) {
+            this.tv = tv;
+            this.log = log;
+        }
+
+        @Override
+        public void beforeTextChanged(CharSequence s, int a, int b,
+                                      int c) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int a, int b, int c) {
+        }
+
+        @Override
+        public void afterTextChanged(android.text.Editable e) {
+            String needle = e.toString().trim().toLowerCase();
+            if (needle.isEmpty()) {
+                tv.setText(log);
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String line : log.split("\\n")) {
+                if (line.toLowerCase().contains(needle)) {
+                    sb.append(line).append("\n");
+                }
+            }
+            tv.setText(sb.length() == 0 ? "没有匹配行" : sb.toString());
+        }
     }
 
     private void reportLog() {
