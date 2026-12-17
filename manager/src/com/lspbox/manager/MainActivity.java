@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
                         setStatus("正在复制：" + (done / 1024) + " KB");
                     }
                 }
+                moduleEntries = null;
                 setStatus("模块已导入：" + out.getName()
                         + "。到模块列表勾启用、填作用域保存");
             } catch (Exception e) {
