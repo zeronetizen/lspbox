@@ -693,7 +693,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
         }
-        return hasBundle && (hasString || hasList);
+        return hasBundle || hasList;
     }
 
     // Entry-level handler for the suspend create/get functions.
