@@ -86,6 +86,17 @@ public class MainHook implements IXposedHookLoadPackage {
                 return false;
             }
             XposedBridge.hookMethod(build, new BuildHook(cl, rules));
+            try {
+                Class<?> clientCls = XposedHelpers.findClass(
+                        "okhttp3.OkHttpClient", cl);
+                Method newBuilder = findMethod(clientCls,
+                        "okhttp3.OkHttpClient$Builder");
+                if (newBuilder != null) {
+                    XposedBridge.hookMethod(newBuilder,
+                            new NewBuilderHook(cl, rules));
+                }
+            } catch (Throwable ignored) {
+            }
             installed = true;
             log("okhttp builder hooked in " + pkg
                     + " via " + build.getName() + "()");
@@ -132,22 +143,56 @@ public class MainHook implements IXposedHookLoadPackage {
 
         @Override
         protected void beforeHookedMethod(MethodHookParam param) {
-            try {
-                Class<?> interceptorCls = XposedHelpers.findClass(
-                        "okhttp3.Interceptor", cl);
-                Object interceptor = Proxy.newProxyInstance(cl,
-                        new Class<?>[]{interceptorCls},
-                        new InterceptHandler(cl, rules));
-                Method add = findMethod(param.thisObject.getClass(),
-                        null, "okhttp3.Interceptor");
-                if (add == null) {
-                    log("no add-interceptor method on builder");
-                    return;
-                }
-                add.setAccessible(true);
-                add.invoke(param.thisObject, interceptor);
-            } catch (Throwable t) {
-                log("add interceptor failed: " + t);
+            addInterceptorOnce(cl, rules, param.thisObject, "build");
+        }
+    }
+
+
+    private static final java.util.Set<Object> markedBuilders =
+            java.util.Collections.synchronizedSet(
+                    java.util.Collections.newSetFromMap(
+                            new java.util.WeakHashMap<>()));
+    private static final java.util.concurrent.atomic.AtomicInteger
+            addedCount = new java.util.concurrent.atomic.AtomicInteger();
+
+    static void addInterceptorOnce(ClassLoader cl, JSONArray rules,
+                                   Object builder, String via) {
+        try {
+            if (!markedBuilders.add(builder)) return;
+            Class<?> interceptorCls = XposedHelpers.findClass(
+                    "okhttp3.Interceptor", cl);
+            Object interceptor = Proxy.newProxyInstance(cl,
+                    new Class<?>[]{interceptorCls},
+                    new InterceptHandler(cl, rules));
+            Method add = findMethod(builder.getClass(),
+                    null, "okhttp3.Interceptor");
+            if (add == null) {
+                log("no add-interceptor method on builder");
+                return;
+            }
+            add.setAccessible(true);
+            add.invoke(builder, interceptor);
+            log("interceptor added via " + via + " (#"
+                    + addedCount.incrementAndGet() + ")");
+        } catch (Throwable t) {
+            log("add interceptor failed: " + t);
+        }
+    }
+
+    static class NewBuilderHook extends XC_MethodHook {
+        private final ClassLoader cl;
+        private final JSONArray rules;
+
+        NewBuilderHook(ClassLoader cl, JSONArray rules) {
+            this.cl = cl;
+            this.rules = rules;
+        }
+
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            if (param.getResult() != null) {
+                addInterceptorOnce(cl, rules, param.getResult(),
+                        "newBuilder");
             }
         }
     }
