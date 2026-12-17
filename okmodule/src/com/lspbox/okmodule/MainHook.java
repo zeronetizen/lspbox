@@ -305,6 +305,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 Object url = getFieldByType(request, "okhttp3.HttpUrl");
                 String urlStr = String.valueOf(url);
                 JSONObject set = null;
+                JSONObject headerSet = null;
                 String matched = null;
                 for (int i = 0; i < rules.length(); i++) {
                     JSONObject rule = rules.optJSONObject(i);
@@ -312,11 +313,13 @@ public class MainHook implements IXposedHookLoadPackage {
                     String needle = rule.optString("urlContains", "\0");
                     if (urlStr.contains(needle)) {
                         set = rule.optJSONObject("set");
+                        headerSet = rule.optJSONObject("headers");
                         matched = needle;
                         break;
                     }
                 }
-                if (set == null) return request;
+                if (set == null && headerSet == null) return request;
+                if (set == null) set = new JSONObject();
                 Object body = getFieldByType(request,
                         "okhttp3.RequestBody");
                 if (body == null) {
@@ -351,7 +354,8 @@ public class MainHook implements IXposedHookLoadPackage {
                     log("matched " + matched + " but cannot build body");
                     return request;
                 }
-                Object rebuilt = rebuildRequest(request, newBody);
+                Object rebuilt = rebuildRequest(request, newBody,
+                        headerSet);
                 if (rebuilt == null) {
                     log("matched " + matched + " but cannot rebuild");
                     return request;
@@ -492,7 +496,8 @@ public class MainHook implements IXposedHookLoadPackage {
             return hasBytes ? out : null;
         }
 
-        private Object rebuildRequest(Object request, Object newBody)
+        private Object rebuildRequest(Object request, Object newBody,
+                                      JSONObject headerSet)
                 throws Exception {
             Method newBuilder = findMethod(request.getClass(),
                     "okhttp3.Request$Builder");
@@ -509,6 +514,9 @@ public class MainHook implements IXposedHookLoadPackage {
             }
             bodyField.setAccessible(true);
             bodyField.set(builder, newBody);
+            if (headerSet != null) {
+                applyHeaders(builder, headerSet);
+            }
             Method build = findMethod(builder.getClass(),
                     "okhttp3.Request");
             if (build != null) return build.invoke(builder);
@@ -527,6 +535,55 @@ public class MainHook implements IXposedHookLoadPackage {
             return null;
         }
     }
+
+
+        // Headers$Builder holds a flat name/value list; replace values
+        // in place by name (case-insensitive), append when absent.
+    private static void applyHeaders(Object builder, JSONObject headerSet)
+                throws Exception {
+            Object headersBuilder = getFieldByType(builder,
+                    "okhttp3.Headers$Builder");
+            if (headersBuilder == null) {
+                log("headers: no headers builder field");
+                return;
+            }
+            List<String> names = new ArrayList<>();
+            java.util.List<Object> list = null;
+            for (Field f : allFields(headersBuilder.getClass())) {
+                if (java.util.List.class.isAssignableFrom(f.getType())
+                        && !Modifier.isStatic(f.getModifiers())) {
+                    f.setAccessible(true);
+                    list = (java.util.List<Object>) f.get(headersBuilder);
+                    break;
+                }
+            }
+            if (list == null) {
+                log("headers: no header list field");
+                return;
+            }
+            for (int i = 0; i + 1 < list.size(); i += 2) {
+                names.add(String.valueOf(list.get(i)));
+            }
+            log("request headers: " + names);
+            Iterator<String> keys = headerSet.keys();
+            while (keys.hasNext()) {
+                String name = keys.next();
+                String value = headerSet.optString(name, "");
+                boolean replaced = false;
+                for (int i = 0; i + 1 < list.size(); i += 2) {
+                    if (name.equalsIgnoreCase(
+                            String.valueOf(list.get(i)))) {
+                        list.set(i + 1, value);
+                        replaced = true;
+                    }
+                }
+                if (!replaced) {
+                    list.add(name);
+                    list.add(value);
+                }
+                log("header set " + name + "=" + value);
+            }
+        }
 
     // ---- signature-based member lookup helpers ----
 
