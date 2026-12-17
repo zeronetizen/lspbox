@@ -217,7 +217,9 @@ public class MainHook implements IXposedHookLoadPackage {
             Object newRequest = maybeRewrite(request);
             Method proceed = findMethod(chain.getClass(),
                     "okhttp3.Response", "okhttp3.Request");
-            return proceed.invoke(chain, newRequest);
+            Object response = proceed.invoke(chain, newRequest);
+            logResponse(request, response);
+            return response;
         }
 
 
@@ -234,6 +236,28 @@ public class MainHook implements IXposedHookLoadPackage {
                 Object method = getFieldByType(request,
                         "java.lang.String");
                 log("seen " + method + " " + u);
+            } catch (Throwable ignored) {
+            }
+        }
+
+
+        private void logResponse(Object request, Object response) {
+            if (seenCount.get() > 200) return;
+            try {
+                Object url = getFieldByType(request, "okhttp3.HttpUrl");
+                String u = String.valueOf(url);
+                int q = u.indexOf('?');
+                if (q > 0) u = u.substring(0, q);
+                Object code = null;
+                for (Field f : allFields(response.getClass())) {
+                    if (f.getType() == int.class
+                            && !Modifier.isStatic(f.getModifiers())) {
+                        f.setAccessible(true);
+                        code = f.get(response);
+                        break;
+                    }
+                }
+                log("resp " + code + " " + u);
             } catch (Throwable ignored) {
             }
         }
