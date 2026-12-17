@@ -220,7 +220,7 @@ public class Loader implements IXposedHookLoadPackage {
 
     private void loadModuleFrom(File apk, String entry, File optDir,
                                 XC_LoadPackage.LoadPackageParam lpparam)
-            throws Exception {
+            throws Throwable {
         //noinspection ResultOfMethodCallIgnored
         optDir.mkdirs();
         DexClassLoader cl = new DexClassLoader(
