@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.7.6";
+    private static final String MODULE_VERSION = "0.7.7";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -392,6 +392,25 @@ public class MainHook implements IXposedHookLoadPackage {
                         try {
                             XposedBridge.hookMethod(m,
                                     new TrueAnswer());
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+                // App-side wrappers around biometric availability:
+                // int method taking BiometricManager.
+                for (Method m : methods) {
+                    if (m.getReturnType() == int.class
+                            && m.getParameterCount() >= 1
+                            && m.getParameterTypes()[0].getName()
+                                    .equals("android.hardware.biometrics"
+                                            + ".BiometricManager")
+                            && !java.lang.reflect.Modifier.isAbstract(
+                                    m.getModifiers())) {
+                        log("biometric wrapper candidate " + name
+                                + "." + m.getName());
+                        try {
+                            XposedBridge.hookMethod(m,
+                                    new ZeroAnswer());
                         } catch (Throwable ignored) {
                         }
                     }
