@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.3";
+    private static final String MODULE_VERSION = "0.9.4";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -125,6 +125,7 @@ public class MainHook implements IXposedHookLoadPackage {
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
         installVaultKeyStore();
+        installFeatureAnswers();
         selfCheckAvailability();
         int installed = 0;
         try {
@@ -343,6 +344,32 @@ public class MainHook implements IXposedHookLoadPackage {
                                 "LSPBoxVault"));
                 log("vault generator handed out "
                         + param.args[0]);
+            }
+        }
+    }
+
+    private static void installFeatureAnswers() {
+        try {
+            Method m = android.content.pm.PackageManager.class
+                    .getMethod("hasSystemFeature", String.class);
+            XposedBridge.hookMethod(m, new FeatureAnswer());
+            log("feature answers installed");
+        } catch (Throwable t) {
+            log("feature answers failed: " + t);
+        }
+    }
+
+    private static class FeatureAnswer extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            String name = (String) param.args[0];
+            if (name != null && (name.contains("credential")
+                    || name.contains("biometric")
+                    || name.contains("fingerprint")
+                    || name.contains("face"))) {
+                param.setResult(true);
+                log("feature true " + name);
             }
         }
     }
