@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.1";
+    private static final String MODULE_VERSION = "0.11.2";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -398,6 +398,7 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param)
                 throws Throwable {
             String name = (String) param.args[0];
+            log("feature query " + name);
             if (name != null && (name.contains("credential")
                     || name.contains("biometric")
                     || name.contains("fingerprint")
