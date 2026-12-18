@@ -260,6 +260,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 seenCount = new java.util.concurrent.atomic.AtomicInteger();
 
         private void logSeen(Object request) {
+            if (Thread.currentThread().getName()
+                    .equals("lspbox-log-poster")) return;
             if (seenCount.incrementAndGet() > 200) return;
             try {
                 Object url = getFieldByType(request, "okhttp3.HttpUrl");
@@ -275,6 +277,8 @@ public class MainHook implements IXposedHookLoadPackage {
 
 
         private void logResponse(Object request, Object response) {
+            if (Thread.currentThread().getName()
+                    .equals("lspbox-log-poster")) return;
             if (seenCount.get() > 200) return;
             try {
                 Object url = getFieldByType(request, "okhttp3.HttpUrl");
@@ -831,7 +835,7 @@ public class MainHook implements IXposedHookLoadPackage {
             synchronized (MainHook.class) {
                 if (!logPosterStarted) {
                     logPosterStarted = true;
-                    Thread t = new Thread(MainHook::logPosterLoop);
+                    Thread t = new Thread(MainHook::logPosterLoop, "lspbox-log-poster");
                     t.setDaemon(true);
                     t.start();
                 }
