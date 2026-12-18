@@ -208,30 +208,38 @@ public class ProviderActivity extends Activity {
                         .build();
                 prompt.authenticate(new CancellationSignal(),
                         getMainExecutor(),
-                        new BiometricPrompt.AuthenticationCallback() {
-                            @Override
-                            public void onAuthenticationSucceeded(
-                                    BiometricPrompt.AuthenticationResult
-                                            result) {
-                                complete();
-                            }
-
-                            @Override
-                            public void onAuthenticationError(
-                                    int errorCode, CharSequence err) {
-                                ProviderService.log(
-                                        "PROVIDER confirm error "
-                                                + errorCode);
-                                setResult(RESULT_CANCELED);
-                                finish();
-                            }
-                        });
+                        new ConfirmCallback(this));
                 return;
             }
         } catch (Throwable t) {
             ProviderService.log("PROVIDER confirm fallback: " + t);
         }
         complete();
+    }
+
+
+    private static class ConfirmCallback
+            extends BiometricPrompt.AuthenticationCallback {
+        private final ProviderActivity activity;
+
+        ConfirmCallback(ProviderActivity activity) {
+            this.activity = activity;
+        }
+
+        @Override
+        public void onAuthenticationSucceeded(
+                BiometricPrompt.AuthenticationResult result) {
+            activity.complete();
+        }
+
+        @Override
+        public void onAuthenticationError(
+                int errorCode, CharSequence errString) {
+            ProviderService.log(
+                    "PROVIDER confirm error " + errorCode);
+            activity.setResult(RESULT_CANCELED);
+            activity.finish();
+        }
     }
 
     private String originOf(String packageName, String origin) {
