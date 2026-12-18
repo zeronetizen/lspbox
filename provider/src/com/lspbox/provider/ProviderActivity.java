@@ -36,13 +36,15 @@ public class ProviderActivity extends Activity {
     static final String KEY_AUTHENTICATION_JSON =
             "androidx.credentials.BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON";
     static final String TYPE_PUBLIC_KEY =
-            "android.credentials.TYPE_PUBLIC_KEY_CREDENTIAL";
+            "androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         ProviderService.log("PROVIDER activity opened action="
-                + getIntent().getAction());
+                + getIntent().getAction() + " extras="
+                + (getIntent().getExtras() == null ? "null"
+                        : String.join(",", getIntent().getExtras().keySet())));
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(64, 64, 64, 64);
@@ -65,6 +67,14 @@ public class ProviderActivity extends Activity {
         });
         layout.addView(cancel);
         setContentView(layout);
+    }
+
+    private static String preferredCredId(Intent intent) {
+        String extra = intent.getStringExtra(
+                ProviderService.EXTRA_CRED_ID);
+        if (extra != null) return extra;
+        android.net.Uri data = intent.getData();
+        return data == null ? null : data.getLastPathSegment();
     }
 
     private void complete() {
@@ -115,8 +125,7 @@ public class ProviderActivity extends Activity {
                         .getOrigin());
                 String result = WebAuthnCore.assertEntry(this,
                         new JSONObject(json), origin,
-                        intent.getStringExtra(
-                                ProviderService.EXTRA_CRED_ID));
+                        preferredCredId(intent));
                 if (result == null) {
                     ProviderService.log("PROVIDER get no matching entry");
                     setResult(RESULT_CANCELED);

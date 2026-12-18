@@ -45,6 +45,12 @@ public class ProviderService extends CredentialProviderService {
                 + WebAuthnCore.entryCount(this));
     }
 
+    static boolean isPublicKeyType(String type) {
+        return ProviderActivity.TYPE_PUBLIC_KEY.equals(type)
+                || "android.credentials.TYPE_PUBLIC_KEY_CREDENTIAL"
+                        .equals(type);
+    }
+
     @Override
     public void onBeginGetCredential(
             BeginGetCredentialRequest request,
@@ -57,8 +63,7 @@ public class ProviderService extends CredentialProviderService {
         try {
             for (BeginGetCredentialOption option
                     : request.getBeginGetCredentialOptions()) {
-                if (!ProviderActivity.TYPE_PUBLIC_KEY
-                        .equals(option.getType())) continue;
+                if (!isPublicKeyType(option.getType())) continue;
                 Bundle data = option.getCandidateQueryData();
                 String json = data == null ? null
                         : data.getString(KEY_REQUEST_JSON);
@@ -71,10 +76,11 @@ public class ProviderService extends CredentialProviderService {
                             e.optString("userName", "Passkey"));
                     if (label.isEmpty()) label = "Passkey";
                     builder.addCredentialEntry(new CredentialEntry(
-                            ProviderActivity.TYPE_PUBLIC_KEY,
+                            option,
                             entrySlice("get", label,
                                     e.optString("rpId"),
-                                    e.optString("credId"))));
+                                    e.optString("credId"),
+                                    option.getId())));
                     offered++;
                 }
             }
@@ -94,9 +100,10 @@ public class ProviderService extends CredentialProviderService {
         BeginCreateCredentialResponse.Builder builder =
                 new BeginCreateCredentialResponse.Builder();
         log("PROVIDER begin create type=" + request.getType());
-        if (ProviderActivity.TYPE_PUBLIC_KEY.equals(request.getType())) {
+        if (isPublicKeyType(request.getType())) {
             builder.addCreateEntry(new CreateEntry(entrySlice(
-                    "create", "LSPBox Provider", "Create passkey", null)));
+                    "create", "LSPBox Provider", "Create passkey",
+                    null, null)));
         }
         callback.onResult(builder.build());
     }
@@ -110,26 +117,84 @@ public class ProviderService extends CredentialProviderService {
         callback.onResult(null);
     }
 
+    private static java.util.List<String> hint(String value) {
+        return java.util.Collections.singletonList(value);
+    }
+
+    // Slice shapes follow the androidx provider library format the
+    // system selector parses; hand-rolled generic slices are
+    // discarded as "no options available".
     private Slice entrySlice(String kind, String label, String sub,
-                             String credId) {
+                             String credId, String optionId) {
         Intent intent = new Intent(this, ProviderActivity.class);
         intent.setAction("com.lspbox.provider." + kind);
-        if (credId != null) intent.putExtra(EXTRA_CRED_ID, credId);
+        // Carry the entry id in the data URI, not extras: the
+        // system fills the request into the pending intent, and
+        // pre-existing extras can block that fill-in on get.
+        if (credId != null) {
+            intent.setData(Uri.parse("lspbox://entry/" + credId));
+        }
         int requestCode = (kind + ":" + credId).hashCode();
         PendingIntent pending = PendingIntent.getActivity(this,
                 requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT
                         | PendingIntent.FLAG_MUTABLE);
-        String uri = "content://com.lspbox.provider/" + kind
-                + (credId == null ? "" : "/" + credId.hashCode());
-        Slice.Builder builder = new Slice.Builder(Uri.parse(uri),
-                new SliceSpec("androidx.credentials.provider", 1))
-                .addAction(pending, new Slice.Builder(
-                        Uri.parse(uri + "/action"),
-                        new SliceSpec("androidx.credentials.provider", 1))
-                        .addText(label, null, null).build(), null)
-                .addText(label, null, null);
-        if (sub != null && !sub.isEmpty()) builder.addText(sub, null, null);
+        android.graphics.drawable.Icon icon =
+                android.graphics.drawable.Icon.createWithResource(
+                        this, android.R.drawable.ic_lock_idle_lock);
+        if ("create".equals(kind)) {
+            String prefix = "androidx.credentials.provider"
+                    + ".createEntry.";
+            Slice.Builder builder = new Slice.Builder(Uri.EMPTY,
+                    new SliceSpec("CreateEntry", 1));
+            builder.addText(label, null, hint(prefix
+                    + "SLICE_HINT_USER_PROVIDER_ACCOUNT_NAME"));
+            if (sub != null && !sub.isEmpty()) {
+                builder.addText(sub, null,
+                        hint(prefix + "SLICE_HINT_NOTE"));
+            }
+            builder.addIcon(icon, null,
+                    hint(prefix + "SLICE_HINT_PROFILE_ICON"));
+            builder.addAction(pending,
+                    new Slice.Builder(builder)
+                            .addHints(hint(prefix
+                                    + "SLICE_HINT_PENDING_INTENT"))
+                            .build(), null);
+            builder.addText("false", null, hint(prefix
+                    + "SLICE_HINT_AUTO_SELECT_ALLOWED"));
+            return builder.build();
+        }
+        String prefix = "androidx.credentials.provider"
+                + ".credentialEntry.";
+        Slice.Builder builder = new Slice.Builder(Uri.EMPTY,
+                new SliceSpec(ProviderActivity.TYPE_PUBLIC_KEY, 1));
+        builder.addText("Passkey", null,
+                hint(prefix + "SLICE_HINT_TYPE_DISPLAY_NAME"));
+        builder.addText(label, null,
+                hint(prefix + "SLICE_HINT_USER_NAME"));
+        builder.addText(label, null, hint(prefix
+                + "SLICE_HINT_CREDENTIAL_TYPE_DISPLAY_NAME"));
+        builder.addText("false", null,
+                hint(prefix + "SLICE_HINT_AUTO_ALLOWED"));
+        if (optionId != null) {
+            builder.addText(optionId, null,
+                    hint(prefix + "SLICE_HINT_OPTION_ID"));
+        }
+        builder.addIcon(icon, null,
+                hint(prefix + "SLICE_HINT_PROFILE_ICON"));
+        if (credId != null) {
+            builder.addText(credId, null,
+                    hint(prefix + "SLICE_HINT_DEDUPLICATION_ID"));
+        }
+        if (sub != null && !sub.isEmpty()) {
+            builder.addText(sub, null,
+                    hint(prefix + "SLICE_HINT_AFFILIATED_DOMAIN"));
+        }
+        builder.addAction(pending,
+                new Slice.Builder(builder)
+                        .addHints(hint(prefix
+                                + "SLICE_HINT_PENDING_INTENT"))
+                        .build(), null);
         return builder.build();
     }
 

@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
 
     private void say(String line) {
         out.append(line + "\n");
+        android.util.Log.i("LSPBoxAApp", line);
         try (java.io.FileWriter w = new java.io.FileWriter(
                 "/sdcard/lspbox/log.txt", true)) {
             w.write("AAPP " + line + "\n");
@@ -236,13 +237,32 @@ public class MainActivity extends Activity {
                         });
                         return null;
                     });
+            android.os.Bundle data = new android.os.Bundle();
+            data.putString("androidx.credentials"
+                    + ".BUNDLE_KEY_REQUEST_JSON", json);
+            data.putString("androidx.credentials.BUNDLE_KEY_SUBTYPE",
+                    "androidx.credentials"
+                    + ".BUNDLE_VALUE_SUBTYPE_CREATE_PUBLIC_KEY"
+                    + "_CREDENTIAL_REQUEST");
+            android.os.Bundle display = new android.os.Bundle();
+            display.putCharSequence("androidx.credentials"
+                    + ".BUNDLE_KEY_USER_ID", "tester");
+            display.putCharSequence("androidx.credentials"
+                    + ".BUNDLE_KEY_USER_DISPLAY_NAME", "Tester");
+            data.putBundle("androidx.credentials"
+                    + ".BUNDLE_KEY_REQUEST_DISPLAY_INFO", display);
+            String type = "androidx.credentials"
+                    + ".TYPE_PUBLIC_KEY_CREDENTIAL";
             if (create) {
-                Class<?> reqClass = Class.forName(
-                        "android.credentials"
-                                + ".CreatePublicKeyCredentialRequest");
-                Object request = reqClass
-                        .getConstructor(String.class)
-                        .newInstance(json);
+                Class<?> builderClass = Class.forName(
+                        "android.credentials.CreateCredentialRequest"
+                                + "$Builder");
+                Object builder = builderClass.getConstructor(
+                        String.class, android.os.Bundle.class,
+                        android.os.Bundle.class)
+                        .newInstance(type, data, data);
+                Object request = builderClass.getMethod("build")
+                        .invoke(builder);
                 manager.getClass().getMethod("createCredential",
                         Context.class,
                         Class.forName("android.credentials"
@@ -253,17 +273,21 @@ public class MainActivity extends Activity {
                         .invoke(manager, this, request, null,
                                 executor, callback);
             } else {
-                Class<?> optClass = Class.forName(
-                        "android.credentials"
-                                + ".GetPublicKeyCredentialOption");
-                Object option = optClass
-                        .getConstructor(String.class)
-                        .newInstance(json);
+                Class<?> optBuilderClass = Class.forName(
+                        "android.credentials.CredentialOption"
+                                + "$Builder");
+                Object optBuilder = optBuilderClass.getConstructor(
+                        String.class, android.os.Bundle.class,
+                        android.os.Bundle.class)
+                        .newInstance(type, data, data);
+                Object option = optBuilderClass.getMethod("build")
+                        .invoke(optBuilder);
                 Class<?> builderClass = Class.forName(
                         "android.credentials.GetCredentialRequest"
                                 + "$Builder");
                 Object builder = builderClass
-                        .getConstructor().newInstance();
+                        .getConstructor(android.os.Bundle.class)
+                        .newInstance(new android.os.Bundle());
                 builderClass.getMethod("addCredentialOption",
                         Class.forName("android.credentials"
                                 + ".CredentialOption"))

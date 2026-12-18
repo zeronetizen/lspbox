@@ -51,12 +51,24 @@ final class WebAuthnCore {
         return MessageDigest.getInstance("SHA-256").digest(data);
     }
 
-    private static File storeFile() {
-        return new File("/sdcard/lspbox/cred-entries.json");
+    private static File storeFile(Context ctx) {
+        File shared = new File("/sdcard/lspbox");
+        if (shared.isDirectory() || shared.mkdirs()) {
+            if (shared.canWrite()) {
+                return new File(shared, "cred-entries.json");
+            }
+        }
+        // Native installs cannot create the shared directory under
+        // scoped storage; fall back to app-private storage. Inside
+        // the container the shared path is writable and stays the
+        // common store between module and provider.
+        File dir = new File(ctx.getFilesDir(), "lspbox");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return new File(dir, "cred-entries.json");
     }
 
     static synchronized JSONArray loadEntries(Context ctx) {
-        File f = storeFile();
+        File f = storeFile(ctx);
         JSONArray parsed = readEntries(f);
         if (parsed != null) return parsed;
         JSONArray backup = readEntries(
@@ -83,7 +95,7 @@ final class WebAuthnCore {
     private static synchronized void saveEntries(Context ctx,
                                                  JSONArray entries)
             throws Exception {
-        File f = storeFile();
+        File f = storeFile(ctx);
         File dir = f.getParentFile();
         if (dir != null && !dir.exists()) dir.mkdirs();
         File tmp = new File(dir, "cred-entries.json.tmp");

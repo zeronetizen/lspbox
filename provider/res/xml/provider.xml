@@ -3,5 +3,6 @@
     android:settingsActivity="com.lspbox.provider.EntryActivity">
     <capabilities>
         <capability name="android.credentials.TYPE_PUBLIC_KEY_CREDENTIAL" />
+        <capability name="androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL" />
     </capabilities>
 </credential-provider>
