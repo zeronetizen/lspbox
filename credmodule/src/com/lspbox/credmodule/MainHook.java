@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.11";
+    private static final String MODULE_VERSION = "0.10.12";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -636,8 +636,18 @@ public class MainHook implements IXposedHookLoadPackage {
                     if (flow == null) {
                         continue;
                     }
-                    for (java.lang.reflect.Field vf : flow
-                            .getClass().getDeclaredFields()) {
+                    java.util.List<java.lang.reflect.Field>
+                            flowFields = new java.util.ArrayList<>();
+                    for (Class<?> fc = flow.getClass();
+                            fc != null && fc != Object.class;
+                            fc = fc.getSuperclass()) {
+                        for (java.lang.reflect.Field ff
+                                : fc.getDeclaredFields()) {
+                            flowFields.add(ff);
+                        }
+                    }
+                    for (java.lang.reflect.Field vf
+                            : flowFields) {
                         vf.setAccessible(true);
                         Object v = vf.get(flow);
                         log("secure state inner "
