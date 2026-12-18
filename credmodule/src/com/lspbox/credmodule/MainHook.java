@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.6.7";
+    private static final String MODULE_VERSION = "0.6.8";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -159,9 +159,7 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             log("no platform credential manager in " + lp.packageName);
         }
-        if (installed == 0) {
-            installed = scanBySignature(lp);
-        }
+        installed += scanBySignature(lp);
         log("installed in " + lp.packageName + " handlers=" + installed);
     }
 
