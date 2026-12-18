@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.1";
+    private static final String MODULE_VERSION = "0.10.2";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -715,6 +715,18 @@ public class MainHook implements IXposedHookLoadPackage {
                         shapeResponses.add(candidate);
                     }
                 } catch (Throwable ignored) {
+                }
+                for (Method m : methods) {
+                    if (m.getReturnType() == Enum.class
+                            && m.getParameterCount() == 1
+                            && isContinuation(
+                                    m.getParameterTypes()[0])
+                            && !java.lang.reflect.Modifier
+                                    .isAbstract(
+                                            m.getModifiers())) {
+                        log("state candidate " + name + "."
+                                + m.getName());
+                    }
                 }
                 // App-side wrappers around the lock check:
                 // boolean method taking KeyguardManager.
