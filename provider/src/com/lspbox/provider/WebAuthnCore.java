@@ -299,6 +299,9 @@ final class WebAuthnCore {
         entry.put("discoverable", discoverable);
         entry.put("userVerification", userVerification);
         entry.put("signCount", 0);
+        byte[] prfSecret = new byte[32];
+        new SecureRandom().nextBytes(prfSecret);
+        entry.put("prfSecret", b64(prfSecret));
         entry.put("createdAt", System.currentTimeMillis());
         entries.put(entry);
         saveEntries(ctx, entries);
@@ -346,7 +349,10 @@ final class WebAuthnCore {
         }
         if (ext.has("largeBlob")) {
             out.put("largeBlob",
-                    new JSONObject().put("supported", false));
+                    new JSONObject().put("supported", true));
+        }
+        if (ext.has("prf")) {
+            out.put("prf", new JSONObject().put("enabled", true));
         }
         return out;
     }
@@ -431,6 +437,11 @@ final class WebAuthnCore {
         out.put("authenticatorAttachment", "platform");
         JSONObject ext = extensionResults(options, true);
         if (ext.length() > 0) out.put("clientExtensionResults", ext);
+        JSONObject extOut = assertionExtensions(ctx, entries,
+                chosen, options);
+        if (extOut.length() > 0) {
+            out.put("clientExtensionResults", extOut);
+        }
         return out.toString();
     }
 
@@ -524,5 +535,62 @@ final class WebAuthnCore {
             out.write((value >> 8) & 0xff);
             out.write(value & 0xff);
         }
+    }
+
+    private static JSONObject assertionExtensions(Context ctx,
+            JSONArray entries, JSONObject chosen, JSONObject options)
+            throws Exception {
+        JSONObject out = new JSONObject();
+        JSONObject ext = options.optJSONObject("extensions");
+        if (ext == null) return out;
+        JSONObject prf = ext.optJSONObject("prf");
+        if (prf != null) {
+            JSONObject eval = prf.optJSONObject("eval");
+            String secret = chosen.optString("prfSecret", "");
+            if (eval != null && !secret.isEmpty()) {
+                JSONObject results = new JSONObject();
+                if (eval.has("first")) {
+                    results.put("first", b64(prfOutput(secret,
+                            unb64(eval.optString("first")))));
+                }
+                if (eval.has("second")) {
+                    results.put("second", b64(prfOutput(secret,
+                            unb64(eval.optString("second")))));
+                }
+                if (results.length() > 0) {
+                    out.put("prf", new JSONObject()
+                            .put("results", results));
+                }
+            }
+        }
+        JSONObject largeBlob = ext.optJSONObject("largeBlob");
+        if (largeBlob != null) {
+            JSONObject lb = new JSONObject();
+            if (largeBlob.has("write")) {
+                chosen.put("largeBlob",
+                        largeBlob.optString("write"));
+                saveEntries(ctx, entries);
+                lb.put("written", true);
+            }
+            if (largeBlob.optBoolean("read", false)) {
+                String blob = chosen.optString("largeBlob", "");
+                if (!blob.isEmpty()) lb.put("blob", blob);
+            }
+            if (lb.length() > 0) out.put("largeBlob", lb);
+        }
+        return out;
+    }
+
+    private static byte[] prfOutput(String secretB64, byte[] salt)
+            throws Exception {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        data.write("WebAuthn PRF".getBytes(StandardCharsets.UTF_8));
+        data.write(0);
+        data.write(salt);
+        javax.crypto.Mac mac =
+                javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(
+                unb64(secretB64), "HmacSHA256"));
+        return mac.doFinal(sha256(data.toByteArray()));
     }
 }

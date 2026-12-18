@@ -205,12 +205,18 @@ public class MainActivity extends Activity {
                         + "\"residentKey\":\"required\","
                         + "\"userVerification\":\"preferred\"},"
                         + "\"attestation\":\"none\","
-                        + "\"extensions\":{\"credProps\":true}}";
+                        + "\"extensions\":{\"credProps\":true,"
+                        + "\"prf\":{},\"largeBlob\":"
+                        + "{\"support\":\"preferred\"}}}";
             } else {
                 json = "{\"challenge\":\"" + challenge + "\","
                         + "\"rpId\":\"lspbox.test\","
                         + "\"allowCredentials\":[],"
-                        + "\"userVerification\":\"preferred\"}";
+                        + "\"userVerification\":\"preferred\","
+                        + "\"extensions\":{\"prf\":{\"eval\":"
+                        + "{\"first\":\"" + b64("lspbox-prf-salt"
+                                .getBytes("UTF-8")) + "\"}},"
+                        + "\"largeBlob\":{\"read\":true}}}";
             }
             Object manager = getSystemService("credential");
             if (manager == null) {
