@@ -130,10 +130,76 @@ public class MainActivity extends Activity {
         });
         root.addView(saveThreads);
 
+        TextView logLinkLabel = new TextView(this);
+        logLinkLabel.setText("日志链接（填好点保存，点上传把日志 POST 过去）");
+        logLinkLabel.setPadding(0, 48, 0, 8);
+        root.addView(logLinkLabel);
+
+        EditText logLinkEdit = new EditText(this);
+        logLinkEdit.setText(getSharedPreferences("lspbox", MODE_PRIVATE)
+                .getString("log_link", ""));
+        root.addView(logLinkEdit);
+
+        Button saveLogLink = new Button(this);
+        saveLogLink.setText("保存日志链接");
+        saveLogLink.setOnClickListener(v -> {
+            String link = logLinkEdit.getText().toString().trim();
+            getSharedPreferences("lspbox", MODE_PRIVATE).edit()
+                    .putString("log_link", link).apply();
+            setStatus(link.isEmpty() ? "日志链接已清空"
+                    : "日志链接已保存");
+        });
+        root.addView(saveLogLink);
+
+        Button uploadLog = new Button(this);
+        uploadLog.setText("上传日志到链接");
+        uploadLog.setOnClickListener(v -> uploadLogToLink(
+                logLinkEdit.getText().toString().trim()));
+        root.addView(uploadLog);
+
         ScrollView homeScroll = new ScrollView(this);
         homeScroll.addView(root);
         setContentView(homeScroll);
         requestStoragePermission();
+    }
+
+
+    private void uploadLogToLink(String link) {
+        if (link.isEmpty()) {
+            setStatus("先填日志链接");
+            return;
+        }
+        getSharedPreferences("lspbox", MODE_PRIVATE).edit()
+                .putString("log_link", link).apply();
+        setStatus("正在上传日志...");
+        new Thread(() -> {
+            try {
+                java.io.File logFile = new java.io.File(
+                        "/sdcard/lspbox/log.txt");
+                byte[] body = java.nio.file.Files.readAllBytes(
+                        logFile.toPath());
+                java.net.HttpURLConnection conn =
+                        (java.net.HttpURLConnection)
+                                new java.net.URL(link).openConnection();
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(30000);
+                conn.setReadTimeout(60000);
+                conn.setRequestProperty("Content-Type",
+                        "text/plain; charset=utf-8");
+                try (java.io.OutputStream out =
+                        conn.getOutputStream()) {
+                    out.write(body);
+                }
+                int code = conn.getResponseCode();
+                runOnUiThread(() -> setStatus(
+                        "日志上传完成 HTTP " + code
+                                + "（" + body.length + " 字节）"));
+            } catch (Exception e) {
+                runOnUiThread(() -> setStatus(
+                        "日志上传失败：" + e.getMessage()));
+            }
+        }).start();
     }
 
     // First install needs shared-storage access for /sdcard/lspbox
