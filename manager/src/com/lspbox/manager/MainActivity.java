@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
             String link = logLinkEdit.getText().toString().trim();
             getSharedPreferences("lspbox", MODE_PRIVATE).edit()
                     .putString("log_link", link).apply();
+            writeLogLinkFile(link);
             setStatus(link.isEmpty() ? "日志链接已清空"
                     : "日志链接已保存");
         });
@@ -164,6 +165,19 @@ public class MainActivity extends Activity {
     }
 
 
+    // Modules read the link from shared storage and post their
+    // log lines directly, so no manual upload is needed.
+    private void writeLogLinkFile(String link) {
+        try {
+            java.io.File dir = new java.io.File("/sdcard/lspbox");
+            dir.mkdirs();
+            java.nio.file.Files.write(
+                    new java.io.File(dir, "log-link.txt").toPath(),
+                    link.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
     private void uploadLogToLink(String link) {
         if (link.isEmpty()) {
             setStatus("先填日志链接");
@@ -171,6 +185,7 @@ public class MainActivity extends Activity {
         }
         getSharedPreferences("lspbox", MODE_PRIVATE).edit()
                 .putString("log_link", link).apply();
+        writeLogLinkFile(link);
         setStatus("正在上传日志...");
         new Thread(() -> {
             try {
