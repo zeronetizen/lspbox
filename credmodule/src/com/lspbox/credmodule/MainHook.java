@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.5";
+    private static final String MODULE_VERSION = "0.10.6";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -553,19 +553,57 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private static class StateLogger extends XC_MethodHook {
+    private static class StateAnswer extends XC_MethodHook {
         private final String label;
+        private final ClassLoader loader;
 
-        StateLogger(String label) {
+        StateAnswer(String label, ClassLoader loader) {
             this.label = label;
+            this.loader = loader;
         }
 
         @Override
-        protected void afterHookedMethod(MethodHookParam param)
+        protected void beforeHookedMethod(MethodHookParam param)
                 throws Throwable {
-            Object r = param.getResult();
-            log("state result " + label + "=" + r);
+            if (!label.contains("secureui")) {
+                return;
+            }
+            Object passed = findPassed(loader);
+            if (passed == null) {
+                log("state no passed constant");
+                return;
+            }
+            param.setResult(passed);
+            log("state answered " + label + "=" + passed);
         }
+    }
+
+    private static Object passedConstant;
+    private static java.util.List<String> scanClassNames =
+            new java.util.ArrayList<>();
+
+    private static Object findPassed(ClassLoader loader) {
+        if (passedConstant != null) {
+            return passedConstant;
+        }
+        for (String name : scanClassNames) {
+            try {
+                Class<?> c = Class.forName(name, false, loader);
+                if (!c.isEnum()) {
+                    continue;
+                }
+                for (Object constant : c.getEnumConstants()) {
+                    if ("PASSED".equals(
+                            ((Enum<?>) constant).name())) {
+                        passedConstant = constant;
+                        log("state passed class " + name);
+                        return constant;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private static class ServiceLogger extends XC_MethodHook {
@@ -706,6 +744,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
             log("scan class names=" + classNames.size());
+            scanClassNames = new java.util.ArrayList<>(
+                    classNames);
             final int[] nearCount = new int[1];
             for (String name : classNames) {
                 if (name.startsWith("android.")
@@ -744,9 +784,10 @@ public class MainHook implements IXposedHookLoadPackage {
                                 + m.getName());
                         try {
                             XposedBridge.hookMethod(m,
-                                    new StateLogger(
+                                    new StateAnswer(
                                             name + "."
-                                                    + m.getName()));
+                                                    + m.getName(),
+                                            lp.classLoader));
                         } catch (Throwable ignored) {
                         }
                     }
