@@ -434,7 +434,6 @@ public final class VaultKeyStore {
         protected void engineInit(
                 AlgorithmParameterSpec params,
                 SecureRandom random) {
-            spec = params;
             try {
                 Object spec = params;
                 try {
