@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.17";
+    private static final String MODULE_VERSION = "0.10.18";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -402,8 +402,16 @@ public class MainHook implements IXposedHookLoadPackage {
                     if ((k.contains("app_lock")
                             || k.contains("screen_security")
                             || k.contains("sign_in_protection"))
-                            && param.args[1] instanceof Boolean) {
-                        param.args[1] = Boolean.TRUE;
+                            && param.args[1] != null) {
+                        log("variable flatten " + k + " type="
+                                + param.args[1].getClass()
+                                        .getName());
+                        if (param.args[1] instanceof Boolean) {
+                            param.args[1] = Boolean.TRUE;
+                        } else if (param.args[1]
+                                instanceof String) {
+                            param.args[1] = "true";
+                        }
                     }
                     log("variable " + k + "=" + param.args[1]);
                     StringBuilder sb = new StringBuilder(
