@@ -50,6 +50,7 @@ public class MainHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp)
             throws Throwable {
         ClassLoader cl = lp.classLoader;
+        installAvailabilityAnswers();
         int installed = 0;
         try {
             Class<?> manager = Class.forName(
@@ -89,7 +90,6 @@ public class MainHook implements IXposedHookLoadPackage {
             installed = scanBySignature(lp);
         }
         log("installed in " + lp.packageName + " handlers=" + installed);
-        installAvailabilityAnswers();
     }
 
     // Apps often pre-check device lock and biometric availability
