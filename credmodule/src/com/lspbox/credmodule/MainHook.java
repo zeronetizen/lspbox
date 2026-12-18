@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.19";
+    private static final String MODULE_VERSION = "0.10.20";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -399,55 +399,6 @@ public class MainHook implements IXposedHookLoadPackage {
             if (key instanceof String) {
                 String k = (String) key;
                 if (k.startsWith("device.")) {
-                    if ((k.contains("app_lock")
-                            || k.contains("screen_security")
-                            || k.contains("sign_in_protection"))
-                            && param.args[1] != null) {
-                        log("variable flatten " + k + " type="
-                                + param.args[1].getClass()
-                                        .getName());
-                        if (param.args[1] instanceof Boolean) {
-                            param.args[1] = Boolean.TRUE;
-                        } else if (param.args[1]
-                                instanceof String) {
-                            param.args[1] = "true";
-                        } else {
-                            Object wrap = param.args[1];
-                            for (Class<?> wc = wrap.getClass();
-                                    wc != null
-                                            && wc != Object.class;
-                                    wc = wc.getSuperclass()) {
-                                for (java.lang.reflect.Field wf
-                                        : wc.getDeclaredFields()) {
-                                    if (java.lang.reflect.Modifier
-                                            .isStatic(wf
-                                                    .getModifiers())) {
-                                        continue;
-                                    }
-                                    wf.setAccessible(true);
-                                    Object wv = wf.get(wrap);
-                                    log("variable wrap "
-                                            + wf.getName()
-                                            + " type="
-                                            + wf.getType()
-                                                    .getName()
-                                            + " value=" + wv);
-                                    if (wf.getType()
-                                            == boolean.class) {
-                                        wf.setBoolean(wrap,
-                                                true);
-                                    } else if (wv
-                                            instanceof Boolean) {
-                                        wf.set(wrap,
-                                                Boolean.TRUE);
-                                    } else if (wv
-                                            instanceof String) {
-                                        wf.set(wrap, "true");
-                                    }
-                                }
-                            }
-                        }
-                    }
                     log("variable " + k + "=" + param.args[1]);
                     StringBuilder sb = new StringBuilder(
                             "variable stack");
