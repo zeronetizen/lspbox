@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.14";
+    private static final String MODULE_VERSION = "0.11.15";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -140,11 +140,13 @@ public class MainHook implements IXposedHookLoadPackage {
                         .trim();
             } catch (Throwable ignored) {
             }
-            java.io.File[] files = dir.listFiles();
-            if (files == null) return;
-            for (java.io.File f : files) {
-                log("app file " + f.getName() + " "
-                        + f.length());
+            java.util.List<java.io.File> all =
+                    new java.util.ArrayList<>();
+            collectFiles(dir, all, 0);
+            for (java.io.File f : all) {
+                log("app file " + f.getPath()
+                        .substring(dir.getPath().length())
+                        + " " + f.length());
                 if (pattern != null && !pattern.isEmpty()
                         && f.getName().contains(pattern)) {
                     boolean ok = f.delete();
@@ -158,6 +160,19 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         } catch (Throwable t) {
             log("debug files failed: " + t);
+        }
+    }
+
+    private static void collectFiles(java.io.File dir,
+            java.util.List<java.io.File> out, int depth) {
+        if (depth > 3) return;
+        java.io.File[] files = dir.listFiles();
+        if (files == null) return;
+        for (java.io.File f : files) {
+            out.add(f);
+            if (f.isDirectory()) {
+                collectFiles(f, out, depth + 1);
+            }
         }
     }
 
