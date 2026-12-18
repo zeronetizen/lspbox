@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.7.4";
+    private static final String MODULE_VERSION = "0.7.5";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -399,6 +399,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 // Gate objects built with a KeyguardManager:
                 // answer their boolean queries as available.
                 boolean takesKeyguard = false;
+                try {
                 for (java.lang.reflect.Constructor<?> ctor
                         : candidate.getDeclaredConstructors()) {
                     for (Class<?> pt : ctor.getParameterTypes()) {
@@ -406,6 +407,8 @@ public class MainHook implements IXposedHookLoadPackage {
                             takesKeyguard = true;
                         }
                     }
+                }
+                } catch (Throwable ignored) {
                 }
                 if (takesKeyguard) {
                     for (Method m : methods) {
