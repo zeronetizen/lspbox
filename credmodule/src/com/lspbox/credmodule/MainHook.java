@@ -628,6 +628,7 @@ public class MainHook implements IXposedHookLoadPackage {
         @Override
         protected void beforeHookedMethod(MethodHookParam param)
                 throws Throwable {
+            log("entry invoked args=" + param.args.length);
             Object[] args = param.args;
             Context ctx = null;
             Object request = null;
@@ -822,6 +823,7 @@ public class MainHook implements IXposedHookLoadPackage {
         @Override
         protected void beforeHookedMethod(MethodHookParam param)
                 throws Throwable {
+            log("entry invoked args=" + param.args.length);
             Object[] args = param.args;
             Context ctx = null;
             Object request = null;
