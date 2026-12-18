@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.5";
+    private static final String MODULE_VERSION = "0.9.6";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -126,6 +126,7 @@ public class MainHook implements IXposedHookLoadPackage {
         installAvailabilityAnswers();
         installVaultKeyStore();
         installFeatureAnswers();
+        installVariableProbe();
         selfCheckAvailability();
         int installed = 0;
         try {
@@ -372,6 +373,44 @@ public class MainHook implements IXposedHookLoadPackage {
                     || name.contains("face"))) {
                 param.setResult(true);
                 log("feature true " + name);
+            }
+        }
+    }
+
+    private static void installVariableProbe() {
+        try {
+            Method m = java.util.HashMap.class.getMethod(
+                    "put", Object.class, Object.class);
+            XposedBridge.hookMethod(m, new VariableProbe());
+            log("variable probe installed");
+        } catch (Throwable t) {
+            log("variable probe failed: " + t);
+        }
+    }
+
+    private static class VariableProbe extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Object key = param.args[0];
+            if (key instanceof String) {
+                String k = (String) key;
+                if (k.contains("sign_in_protection")
+                        || k.contains("screen_security")) {
+                    log("variable " + k + "=" + param.args[1]);
+                    StringBuilder sb = new StringBuilder(
+                            "variable stack");
+                    StackTraceElement[] st =
+                            new Throwable().getStackTrace();
+                    for (int i = 0; i < Math.min(12,
+                            st.length); i++) {
+                        sb.append(" | ").append(
+                                st[i].getClassName())
+                                .append('.')
+                                .append(st[i].getMethodName());
+                    }
+                    log(sb.toString());
+                }
             }
         }
     }
