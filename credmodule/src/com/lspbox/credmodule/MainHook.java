@@ -1085,7 +1085,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private static class TrueAnswer extends XC_MethodHook {
         @Override
         protected void beforeHookedMethod(MethodHookParam param) {
-            log("availability true: " + param.method.getName());
+            log("availability true");
             param.setResult(Boolean.TRUE);
         }
     }
@@ -1093,7 +1093,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private static class ZeroAnswer extends XC_MethodHook {
         @Override
         protected void beforeHookedMethod(MethodHookParam param) {
-            log("availability zero: " + param.method.getName());
+            log("availability zero");
             param.setResult(0);
         }
     }
