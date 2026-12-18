@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.7.9";
+    private static final String MODULE_VERSION = "0.8.0";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -437,7 +437,9 @@ public class MainHook implements IXposedHookLoadPackage {
                                                         .getModifiers())) {
                                     try {
                                         XposedBridge.hookMethod(m,
-                                                new TrueAnswer());
+                                                new NamedTrueAnswer(
+                                                        name + "."
+                                                                + m.getName()));
                                     } catch (Throwable ignored) {
                                     }
                                 }
@@ -1327,6 +1329,20 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param) {
             log("availability true");
             param.setResult(Boolean.TRUE);
+        }
+    }
+
+    private static class NamedTrueAnswer extends XC_MethodHook {
+        private final String label;
+
+        NamedTrueAnswer(String label) {
+            this.label = label;
+        }
+
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            log("gate true " + label);
+            param.setResult(true);
         }
     }
 
