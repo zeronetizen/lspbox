@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.0";
+    private static final String MODULE_VERSION = "0.9.1";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -316,7 +316,10 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param)
                 throws Throwable {
             String type = (String) param.args[0];
-            if ("AndroidKeyStore".equals(type)) {
+            String provider = param.args.length > 1
+                    ? (String) param.args[1] : null;
+            if ("AndroidKeyStore".equals(type)
+                    && !"LSPBoxVault".equals(provider)) {
                 java.security.KeyStore ks =
                         java.security.KeyStore.getInstance(
                                 "AndroidKeyStore", "LSPBoxVault");
@@ -333,6 +336,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 throws Throwable {
             String provider = (String) param.args[1];
             if ("AndroidKeyStore".equals(provider)) {
+                // getInstance below names our provider, so
+                // this redirect does not re-enter.
                 param.setResult(java.security.KeyPairGenerator
                         .getInstance((String) param.args[0],
                                 "LSPBoxVault"));
