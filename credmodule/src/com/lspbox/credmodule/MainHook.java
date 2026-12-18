@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.14";
+    private static final String MODULE_VERSION = "0.10.15";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -125,6 +125,7 @@ public class MainHook implements IXposedHookLoadPackage {
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
         installSecureStateEarly(lp);
+        installVariableProbe();
         installVaultKeyStore();
         installFeatureAnswers();
         installPromptAnswers();
@@ -398,7 +399,12 @@ public class MainHook implements IXposedHookLoadPackage {
             if (key instanceof String) {
                 String k = (String) key;
                 if (k.contains("sign_in_protection")
-                        || k.contains("screen_security")) {
+                        || k.contains("screen_security")
+                        || k.contains("passkey")
+                        || k.contains("credential")
+                        || k.contains("biometric")
+                        || k.contains("secure")
+                        || k.contains("lock")) {
                     log("variable " + k + "=" + param.args[1]);
                     StringBuilder sb = new StringBuilder(
                             "variable stack");
