@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.8.6";
+    private static final String MODULE_VERSION = "0.9.0";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -124,6 +124,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + " device=" + android.os.Build.DEVICE);
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
+        installVaultKeyStore();
         selfCheckAvailability();
         int installed = 0;
         try {
@@ -288,6 +289,57 @@ public class MainHook implements IXposedHookLoadPackage {
                 log("selfcheck failed: " + t);
             }
         }).start();
+    }
+
+    private static void installVaultKeyStore() {
+        try {
+            java.security.Security.insertProviderAt(
+                    VaultKeyStore.provider(), 1);
+            Method ks1 = java.security.KeyStore.class.getMethod(
+                    "getInstance", String.class);
+            XposedBridge.hookMethod(ks1, new VaultRedirect());
+            Method ks2 = java.security.KeyStore.class.getMethod(
+                    "getInstance", String.class, String.class);
+            XposedBridge.hookMethod(ks2, new VaultRedirect());
+            Method gen = java.security.KeyPairGenerator.class
+                    .getMethod("getInstance", String.class,
+                            String.class);
+            XposedBridge.hookMethod(gen, new VaultGenRedirect());
+            log("vault key store installed");
+        } catch (Throwable t) {
+            log("vault install failed: " + t);
+        }
+    }
+
+    private static class VaultRedirect extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            String type = (String) param.args[0];
+            if ("AndroidKeyStore".equals(type)) {
+                java.security.KeyStore ks =
+                        java.security.KeyStore.getInstance(
+                                "AndroidKeyStore", "LSPBoxVault");
+                ks.load(null);
+                param.setResult(ks);
+                log("vault keystore handed out");
+            }
+        }
+    }
+
+    private static class VaultGenRedirect extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            String provider = (String) param.args[1];
+            if ("AndroidKeyStore".equals(provider)) {
+                param.setResult(java.security.KeyPairGenerator
+                        .getInstance((String) param.args[0],
+                                "LSPBoxVault"));
+                log("vault generator handed out "
+                        + param.args[0]);
+            }
+        }
     }
 
     private static class ServiceLogger extends XC_MethodHook {
