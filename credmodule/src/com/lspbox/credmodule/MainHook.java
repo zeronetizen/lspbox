@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.4";
+    private static final String MODULE_VERSION = "0.9.5";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -350,8 +350,10 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static void installFeatureAnswers() {
         try {
-            Method m = android.content.pm.PackageManager.class
-                    .getMethod("hasSystemFeature", String.class);
+            Class<?> impl = Class.forName(
+                    "android.app.ApplicationPackageManager");
+            Method m = impl.getDeclaredMethod(
+                    "hasSystemFeature", String.class);
             XposedBridge.hookMethod(m, new FeatureAnswer());
             log("feature answers installed");
         } catch (Throwable t) {
