@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.7";
+    private static final String MODULE_VERSION = "0.10.8";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -124,6 +124,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + " device=" + android.os.Build.DEVICE);
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
+        installSecureStateEarly(lp);
         installVaultKeyStore();
         installFeatureAnswers();
         installPromptAnswers();
@@ -621,6 +622,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 return;
             }
             Object self = param.thisObject;
+            log("secure state construct "
+                    + self.getClass().getName());
             for (java.lang.reflect.Field f : self.getClass()
                     .getDeclaredFields()) {
                 try {
@@ -644,6 +647,29 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 } catch (Throwable ignored) {
                 }
+            }
+        }
+    }
+
+    private static void installSecureStateEarly(
+            XC_LoadPackage.LoadPackageParam lp) {
+        String[] names = {
+            "com.pickle.client.platform.secureui.b",
+        };
+        for (String name : names) {
+            try {
+                Class<?> c = Class.forName(name, false,
+                        lp.classLoader);
+                for (java.lang.reflect.Constructor<?> ctor
+                        : c.getDeclaredConstructors()) {
+                    XposedBridge.hookMethod(ctor,
+                            new SecureStateSetter(
+                                    lp.classLoader));
+                }
+                log("secure state early installed " + name);
+            } catch (Throwable t) {
+                log("secure state early failed " + name
+                        + ": " + t);
             }
         }
     }
