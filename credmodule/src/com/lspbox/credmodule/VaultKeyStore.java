@@ -25,6 +25,83 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class VaultKeyStore {
     static final Map<String, KeyPair> ENTRIES =
             new ConcurrentHashMap<>();
+    private static final java.io.File STORE =
+            new java.io.File("/sdcard/lspbox/vault-entries.json");
+    private static boolean loaded;
+
+    static synchronized void ensureLoaded() {
+        if (loaded) {
+            return;
+        }
+        loaded = true;
+        try {
+            if (!STORE.exists()) {
+                return;
+            }
+            String text = new String(java.nio.file.Files
+                    .readAllBytes(STORE.toPath()), "UTF-8");
+            org.json.JSONObject root =
+                    new org.json.JSONObject(text);
+            java.util.Iterator<String> keys = root.keys();
+            while (keys.hasNext()) {
+                String alias = keys.next();
+                org.json.JSONObject e =
+                        root.getJSONObject(alias);
+                byte[] priv = android.util.Base64.decode(
+                        e.getString("priv"),
+                        android.util.Base64.NO_WRAP);
+                byte[] pub = android.util.Base64.decode(
+                        e.getString("pub"),
+                        android.util.Base64.NO_WRAP);
+                String alg = e.optString("alg", "EC");
+                java.security.KeyFactory kf =
+                        java.security.KeyFactory
+                                .getInstance(alg);
+                PrivateKey pk = kf.generatePrivate(
+                        new java.security.spec
+                                .PKCS8EncodedKeySpec(priv));
+                PublicKey uk = kf.generatePublic(
+                        new java.security.spec
+                                .X509EncodedKeySpec(pub));
+                ENTRIES.put(alias, new KeyPair(uk, pk));
+            }
+            MainHook.log("vault loaded entries="
+                    + ENTRIES.size());
+        } catch (Throwable t) {
+            MainHook.log("vault load failed: " + t);
+        }
+    }
+
+    static synchronized void persist() {
+        try {
+            org.json.JSONObject root =
+                    new org.json.JSONObject();
+            for (Map.Entry<String, KeyPair> en :
+                    ENTRIES.entrySet()) {
+                KeyPair pair = en.getValue();
+                if (pair.getPrivate() == null
+                        || pair.getPublic() == null) {
+                    continue;
+                }
+                org.json.JSONObject e =
+                        new org.json.JSONObject();
+                e.put("priv", android.util.Base64.encodeToString(
+                        pair.getPrivate().getEncoded(),
+                        android.util.Base64.NO_WRAP));
+                e.put("pub", android.util.Base64.encodeToString(
+                        pair.getPublic().getEncoded(),
+                        android.util.Base64.NO_WRAP));
+                e.put("alg",
+                        pair.getPrivate().getAlgorithm());
+                root.put(en.getKey(), e);
+            }
+            STORE.getParentFile().mkdirs();
+            java.nio.file.Files.write(STORE.toPath(),
+                    root.toString().getBytes("UTF-8"));
+        } catch (Throwable t) {
+            MainHook.log("vault persist failed: " + t);
+        }
+    }
 
     private VaultKeyStore() {
     }
@@ -65,6 +142,7 @@ public final class VaultKeyStore {
                 realStore();
         @Override
         public Key engineGetKey(String alias, char[] password) {
+            ensureLoaded();
             KeyPair pair = ENTRIES.get(alias);
             if (pair != null) {
                 return pair.getPrivate();
@@ -117,7 +195,9 @@ public final class VaultKeyStore {
 
         @Override
         public void engineDeleteEntry(String alias) {
+            ensureLoaded();
             if (ENTRIES.remove(alias) != null) {
+                persist();
                 MainHook.log("vault deleteEntry " + alias);
                 return;
             }
@@ -137,6 +217,7 @@ public final class VaultKeyStore {
 
         @Override
         public boolean engineContainsAlias(String alias) {
+            ensureLoaded();
             if (ENTRIES.containsKey(alias)) {
                 return true;
             }
@@ -240,7 +321,9 @@ public final class VaultKeyStore {
                 }
                 KeyPair pair = gen.generateKeyPair();
                 if (alias != null) {
+                    ensureLoaded();
                     ENTRIES.put(alias, pair);
+                    persist();
                 }
                 MainHook.log("vault generated alias=" + alias);
                 return pair;
