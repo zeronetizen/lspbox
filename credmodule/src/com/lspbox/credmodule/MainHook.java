@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.5";
+    private static final String MODULE_VERSION = "0.11.6";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -451,13 +451,14 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static void installCryptoLog() {
         try {
-            for (String name : new String[]{"initSign",
-                    "initVerify"}) {
-                Method m = java.security.Signature.class
-                        .getMethod(name,
-                                java.security.Key.class);
-                XposedBridge.hookMethod(m, new CryptoLogger());
-            }
+            Method m1 = java.security.Signature.class
+                    .getMethod("initSign",
+                            java.security.PrivateKey.class);
+            XposedBridge.hookMethod(m1, new CryptoLogger());
+            Method m2 = java.security.Signature.class
+                    .getMethod("initVerify",
+                            java.security.PublicKey.class);
+            XposedBridge.hookMethod(m2, new CryptoLogger());
             Method sign = java.security.Signature.class
                     .getMethod("sign");
             XposedBridge.hookMethod(sign, new CryptoLogger());
