@@ -816,7 +816,74 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         } catch (Throwable ignored) {
         }
+        postLogLine("OK " + msg);
     }
+
+    // If the manager saved a log link to shared storage, post
+    // each line there too (batched on a background thread).
+    private static final java.util.concurrent.BlockingQueue<String>
+            logQueue = new java.util.concurrent.LinkedBlockingQueue<>();
+    private static volatile boolean logPosterStarted;
+
+    private static void postLogLine(String line) {
+        logQueue.offer(line);
+        if (!logPosterStarted) {
+            synchronized (MainHook.class) {
+                if (!logPosterStarted) {
+                    logPosterStarted = true;
+                    Thread t = new Thread(MainHook::logPosterLoop);
+                    t.setDaemon(true);
+                    t.start();
+                }
+            }
+        }
+    }
+
+    private static void logPosterLoop() {
+        String link = null;
+        while (true) {
+            try {
+                String first = logQueue.take();
+                StringBuilder batch = new StringBuilder(first);
+                String next;
+                while ((next = logQueue.poll()) != null) {
+                    batch.append("\n").append(next);
+                }
+                if (link == null) {
+                    try {
+                        link = new String(java.nio.file.Files
+                                .readAllBytes(new java.io.File(
+                                        "/sdcard/lspbox/log-link.txt")
+                                        .toPath()),
+                                java.nio.charset.StandardCharsets.UTF_8)
+                                .trim();
+                    } catch (Throwable ignored) {
+                        link = "";
+                    }
+                }
+                if (link.isEmpty()) continue;
+                java.net.HttpURLConnection conn =
+                        (java.net.HttpURLConnection)
+                                new java.net.URL(link).openConnection();
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("Content-Type",
+                        "text/plain; charset=utf-8");
+                try (java.io.OutputStream out =
+                        conn.getOutputStream()) {
+                    out.write(batch.toString().getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                }
+                conn.getResponseCode();
+                conn.disconnect();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+
 
     private JSONArray readRules() {
         File f = new File("/sdcard/lspbox/okhttp-rules.json");
