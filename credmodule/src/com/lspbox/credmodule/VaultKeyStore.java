@@ -35,6 +35,10 @@ public final class VaultKeyStore {
         };
         p.put("KeyStore.AndroidKeyStore",
                 Spi.class.getName());
+        p.put("KeyPairGenerator.EC",
+                GeneratorSpi.class.getName());
+        p.put("KeyPairGenerator.RSA",
+                GeneratorSpi.class.getName());
         return p;
     }
 
