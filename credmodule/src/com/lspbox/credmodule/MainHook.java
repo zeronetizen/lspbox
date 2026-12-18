@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.13";
+    private static final String MODULE_VERSION = "0.10.14";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -623,6 +623,11 @@ public class MainHook implements IXposedHookLoadPackage {
                 return;
             }
             Object self = param.thisObject;
+            if (self.getClass().getName()
+                    .endsWith("secureui.b")) {
+                secureInstances.add(self);
+                startSecureKeeper(loader);
+            }
             log("secure state construct "
                     + self.getClass().getName());
             for (java.lang.reflect.Field f : self.getClass()
@@ -732,6 +737,91 @@ public class MainHook implements IXposedHookLoadPackage {
             } catch (Throwable t) {
                 log("secure state early failed " + name
                         + ": " + t);
+            }
+        }
+    }
+
+    private static final java.util.List<Object> secureInstances =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile boolean secureKeeperStarted;
+
+    private static void startSecureKeeper(
+            final ClassLoader loader) {
+        if (secureKeeperStarted) {
+            return;
+        }
+        secureKeeperStarted = true;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (true) {
+                    try {
+                        Thread.sleep(500);
+                        Object passed = findPassed(loader);
+                        if (passed == null) {
+                            continue;
+                        }
+                        for (Object self : secureInstances) {
+                            applySecureState(self, passed);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        log("secure keeper started");
+    }
+
+    private static void applySecureState(Object self,
+            Object passed) {
+        for (java.lang.reflect.Field f : self.getClass()
+                .getDeclaredFields()) {
+            try {
+                f.setAccessible(true);
+                Object flow = f.get(self);
+                if (flow == null) {
+                    continue;
+                }
+                for (Class<?> fc = flow.getClass();
+                        fc != null && fc != Object.class;
+                        fc = fc.getSuperclass()) {
+                    for (java.lang.reflect.Field vf
+                            : fc.getDeclaredFields()) {
+                        if (java.lang.reflect.Modifier
+                                .isStatic(vf.getModifiers())) {
+                            continue;
+                        }
+                        vf.setAccessible(true);
+                        if (vf.getName().contains("_state")) {
+                            vf.set(flow, passed);
+                        }
+                        Object v = vf.get(flow);
+                        if (v == null || vf.getType()
+                                .isPrimitive()) {
+                            continue;
+                        }
+                        for (Class<?> vc = v.getClass();
+                                vc != null
+                                        && vc != Object.class;
+                                vc = vc.getSuperclass()) {
+                            for (java.lang.reflect.Field sf
+                                    : vc.getDeclaredFields()) {
+                                if (sf.getName().contains(
+                                        "_state")
+                                        && !java.lang.reflect
+                                                .Modifier
+                                                .isStatic(sf
+                                                        .getModifiers())) {
+                                    sf.setAccessible(true);
+                                    sf.set(v, passed);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
             }
         }
     }
