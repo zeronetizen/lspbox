@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         try {
             KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
             ks.load(null);
-            String alias = "lspbox.test.key";
+            String alias = "lspbox.test.key2";
             if (!ks.containsAlias(alias)) {
                 KeyPairGenerator gen = KeyPairGenerator
                         .getInstance(
@@ -130,6 +130,8 @@ public class MainActivity extends Activity {
                         .setUserAuthenticationRequired(true)
                         .setUserAuthenticationValidityDurationSeconds(
                                 300)
+                        .setAttestationChallenge(
+                                "test-challenge".getBytes("UTF-8"))
                         .build());
                 KeyPair pair = gen.generateKeyPair();
                 say("key generated pub="
