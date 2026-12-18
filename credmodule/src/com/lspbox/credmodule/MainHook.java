@@ -237,6 +237,17 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 } catch (Throwable ignored) {
                 }
+                if (name.endsWith("BiometricManager")) {
+                    for (Method m : methods) {
+                        if (m.getName().equals("canAuthenticate")
+                                && m.getReturnType() == int.class) {
+                            log("availability candidate " + name
+                                    + ".canAuthenticate");
+                            XposedBridge.hookMethod(m,
+                                    new ZeroAnswer());
+                        }
+                    }
+                }
                 for (Method m : methods) {
                     if (java.lang.reflect.Modifier.isStatic(
                             m.getModifiers())
