@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.8.1";
+    private static final String MODULE_VERSION = "0.8.2";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -239,6 +239,15 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             log("service logger failed: " + t);
         }
+        try {
+            Class<?> prefsImpl = Class.forName(
+                    "android.app.SharedPreferencesImpl");
+            XposedBridge.hookMethod(prefsImpl.getDeclaredMethod(
+                    "getBoolean", String.class, boolean.class),
+                    new PrefsLogger());
+        } catch (Throwable t) {
+            log("prefs logger failed: " + t);
+        }
         log("availability answers installed");
     }
 
@@ -265,6 +274,24 @@ public class MainHook implements IXposedHookLoadPackage {
                                 .append(" | ");
                     }
                     log("service stack " + stack);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static class PrefsLogger extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                String key = (String) param.args[0];
+                String lower = key.toLowerCase();
+                if (lower.contains("lock") || lower.contains("secure")
+                        || lower.contains("passkey")
+                        || lower.contains("credential")
+                        || lower.contains("biometric")) {
+                    log("prefs getBoolean " + key + "="
+                            + param.getResult());
                 }
             } catch (Throwable ignored) {
             }
