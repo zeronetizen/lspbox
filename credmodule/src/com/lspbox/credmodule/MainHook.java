@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.12";
+    private static final String MODULE_VERSION = "0.10.13";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -630,9 +630,6 @@ public class MainHook implements IXposedHookLoadPackage {
                 try {
                     f.setAccessible(true);
                     Object flow = f.get(self);
-                    log("secure state field " + f.getName()
-                            + " type=" + f.getType().getName()
-                            + " value=" + flow);
                     if (flow == null) {
                         continue;
                     }
@@ -650,11 +647,38 @@ public class MainHook implements IXposedHookLoadPackage {
                             : flowFields) {
                         vf.setAccessible(true);
                         Object v = vf.get(flow);
-                        log("secure state inner "
-                                + f.getName() + "." + vf.getName()
-                                + " type="
-                                + vf.getType().getName()
-                                + " value=" + v);
+                        if (vf.getName().contains("_state")) {
+                            vf.set(flow, passed);
+                            log("secure state set "
+                                    + f.getName() + "."
+                                    + vf.getName());
+                        }
+                        if (v != null && !vf.getType()
+                                .isPrimitive()) {
+                            for (Class<?> vc = v.getClass();
+                                    vc != null
+                                            && vc != Object.class;
+                                    vc = vc.getSuperclass()) {
+                                for (java.lang.reflect.Field sf
+                                        : vc.getDeclaredFields()) {
+                                    if (sf.getName().contains(
+                                            "_state")
+                                            && !java.lang.reflect
+                                                    .Modifier
+                                                    .isStatic(sf
+                                                            .getModifiers())) {
+                                        sf.setAccessible(true);
+                                        sf.set(v, passed);
+                                        log("secure state set "
+                                                + f.getName()
+                                                + "."
+                                                + vf.getName()
+                                                + "."
+                                                + sf.getName());
+                                    }
+                                }
+                            }
+                        }
                         if (v instanceof Enum
                                 && v.getClass() == passed
                                         .getClass()) {
