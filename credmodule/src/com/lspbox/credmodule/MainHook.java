@@ -106,7 +106,10 @@ public class MainHook implements IXposedHookLoadPackage {
                     XposedBridge.hookMethod(
                             keyguard.getMethod(name),
                             new TrueAnswer());
-                } catch (Throwable ignored) {
+                    log("availability answer installed: " + name);
+                } catch (Throwable t) {
+                    log("availability answer failed: " + name
+                            + " " + t);
                 }
             }
         } catch (Throwable ignored) {
@@ -116,7 +119,15 @@ public class MainHook implements IXposedHookLoadPackage {
                     "android.hardware.biometrics.BiometricManager");
             for (Method m : biometric.getDeclaredMethods()) {
                 if (m.getName().equals("canAuthenticate")) {
-                    XposedBridge.hookMethod(m, new ZeroAnswer());
+                    try {
+                        XposedBridge.hookMethod(m, new ZeroAnswer());
+                        log("availability answer installed:"
+                                + " canAuthenticate/"
+                                + m.getParameterTypes().length);
+                    } catch (Throwable t) {
+                        log("availability answer failed:"
+                                + " canAuthenticate " + t);
+                    }
                 }
             }
         } catch (Throwable ignored) {
