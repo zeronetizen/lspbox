@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.3";
+    private static final String MODULE_VERSION = "0.10.4";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -553,6 +553,21 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
+    private static class StateLogger extends XC_MethodHook {
+        private final String label;
+
+        StateLogger(String label) {
+            this.label = label;
+        }
+
+        @Override
+        protected void afterHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Object r = param.getResult();
+            log("state result " + label + "=" + r);
+        }
+    }
+
     private static class ServiceLogger extends XC_MethodHook {
         @Override
         protected void afterHookedMethod(MethodHookParam param) {
@@ -727,6 +742,13 @@ public class MainHook implements IXposedHookLoadPackage {
                                             m.getModifiers())) {
                         log("state candidate " + name + "."
                                 + m.getName());
+                        try {
+                            XposedBridge.hookMethod(m,
+                                    new StateLogger(
+                                            name + "."
+                                                    + m.getName()));
+                        } catch (Throwable ignored) {
+                        }
                     }
                 }
                 // App-side wrappers around the lock check:
