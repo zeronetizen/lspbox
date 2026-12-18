@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.4";
+    private static final String MODULE_VERSION = "0.10.5";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -1716,7 +1716,7 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param) {
             // The most-called query is answered false: it reads
             // as a locked-state check, the rest as availability.
-            boolean value = !label.endsWith(".k");
+            boolean value = true;
             log("gate answer " + label + "=" + value);
             param.setResult(value);
         }
