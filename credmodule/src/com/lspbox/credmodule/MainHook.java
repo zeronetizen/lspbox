@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.7.0";
+    private static final String MODULE_VERSION = "0.7.1";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -363,6 +363,24 @@ public class MainHook implements IXposedHookLoadPackage {
                         shapeResponses.add(candidate);
                     }
                 } catch (Throwable ignored) {
+                }
+                // App-side wrappers around the lock check:
+                // boolean method taking KeyguardManager.
+                for (Method m : methods) {
+                    if (m.getReturnType() == boolean.class
+                            && m.getParameterCount() == 1
+                            && m.getParameterTypes()[0]
+                                    == android.app.KeyguardManager.class
+                            && !java.lang.reflect.Modifier.isAbstract(
+                                    m.getModifiers())) {
+                        log("lock wrapper candidate " + name + "."
+                                + m.getName());
+                        try {
+                            XposedBridge.hookMethod(m,
+                                    new TrueAnswer());
+                        } catch (Throwable ignored) {
+                        }
+                    }
                 }
                 if (name.endsWith("BiometricManager")) {
                     for (Method m : methods) {
