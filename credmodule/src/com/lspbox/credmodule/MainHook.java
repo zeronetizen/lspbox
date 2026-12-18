@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.0";
+    private static final String MODULE_VERSION = "0.11.1";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -379,6 +379,14 @@ public class MainHook implements IXposedHookLoadPackage {
             Method m = impl.getDeclaredMethod(
                     "hasSystemFeature", String.class);
             XposedBridge.hookMethod(m, new FeatureAnswer());
+            try {
+                Method m2 = impl.getDeclaredMethod(
+                        "hasSystemFeature", String.class,
+                        int.class);
+                XposedBridge.hookMethod(m2,
+                        new FeatureAnswer());
+            } catch (Throwable ignored) {
+            }
             log("feature answers installed");
         } catch (Throwable t) {
             log("feature answers failed: " + t);
@@ -393,7 +401,9 @@ public class MainHook implements IXposedHookLoadPackage {
             if (name != null && (name.contains("credential")
                     || name.contains("biometric")
                     || name.contains("fingerprint")
-                    || name.contains("face"))) {
+                    || name.contains("face")
+                    || name.contains("strongbox")
+                    || name.contains("keystore"))) {
                 param.setResult(true);
                 log("feature true " + name);
             }
