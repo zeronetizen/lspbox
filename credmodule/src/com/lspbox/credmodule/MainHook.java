@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.2";
+    private static final String MODULE_VERSION = "0.10.3";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -719,8 +719,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 for (Method m : methods) {
                     if (m.getReturnType() == Enum.class
                             && m.getParameterCount() == 1
-                            && isContinuation(
-                                    m.getParameterTypes()[0])
+                            && findMethod(
+                                    m.getParameterTypes()[0],
+                                    "resumeWith", 1) != null
                             && !java.lang.reflect.Modifier
                                     .isAbstract(
                                             m.getModifiers())) {
