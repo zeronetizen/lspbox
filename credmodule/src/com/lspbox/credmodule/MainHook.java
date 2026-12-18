@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.2";
+    private static final String MODULE_VERSION = "0.11.3";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -1312,7 +1312,24 @@ public class MainHook implements IXposedHookLoadPackage {
                         onError = findErrorMethod(callback.getClass());
                     }
                     onError.setAccessible(true);
-                    onError.invoke(callback, error);
+                    Object err = error;
+                    Class<?> want = onError.getParameterTypes()[0];
+                    if (!want.isInstance(err)) {
+                        try {
+                            err = want.getConstructor(String.class)
+                                    .newInstance(
+                                            String.valueOf(
+                                                    error
+                                                            .getMessage()));
+                        } catch (Throwable ignored) {
+                            try {
+                                err = want.getConstructor()
+                                        .newInstance();
+                            } catch (Throwable ignored2) {
+                            }
+                        }
+                    }
+                    onError.invoke(callback, err);
                 }
             } catch (Throwable t) {
                 log("deliver failed: " + t);
