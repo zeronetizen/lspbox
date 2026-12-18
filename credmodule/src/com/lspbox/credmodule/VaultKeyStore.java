@@ -187,7 +187,7 @@ public final class VaultKeyStore {
                 return secret;
             }
             try {
-                Certificate[] chain = real == null ? null
+                return real == null ? null
                         : real.getKey(alias, password);
             } catch (Throwable t) {
                 return null;
