@@ -339,24 +339,23 @@ public final class VaultKeyStore {
         @Override
         public void initialize(AlgorithmParameterSpec params,
                 SecureRandom random) {
+            spec = params;
             try {
-                Object spec = params;
-                try {
-                    alias = (String) spec.getClass()
-                            .getMethod("getKeystoreAlias")
-                            .invoke(spec);
-                } catch (Throwable ignored) {
-                }
-                try {
-                    algorithm = (String) spec.getClass()
-                            .getMethod("getKeyAlgorithm")
-                            .invoke(spec);
-                } catch (Throwable ignored) {
-                }
+                alias = (String) params.getClass()
+                        .getMethod("getKeystoreAlias")
+                        .invoke(params);
+            } catch (Throwable t) {
+                MainHook.log("vault alias read failed: " + t);
+            }
+            try {
+                algorithm = (String) params.getClass()
+                        .getMethod("getKeyAlgorithm")
+                        .invoke(params);
             } catch (Throwable ignored) {
             }
             MainHook.log("vault generator init alias=" + alias
-                    + " alg=" + algorithm);
+                    + " alg=" + algorithm
+                    + " params=" + params.getClass().getName());
         }
 
         @Override
