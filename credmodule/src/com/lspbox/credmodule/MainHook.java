@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.13";
+    private static final String MODULE_VERSION = "0.11.14";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -120,7 +120,13 @@ public class MainHook implements IXposedHookLoadPackage {
                     "android.app.ActivityThread");
             Object app = at.getMethod("currentApplication")
                     .invoke(null);
-            if (app == null) return;
+            if (app == null) {
+                log("debug files: no application yet");
+                new Handler(Looper.getMainLooper())
+                        .postDelayed(
+                                () -> debugFiles(), 3000);
+                return;
+            }
             java.io.File dir = ((Context) app).getFilesDir();
             String pattern = null;
             try {
