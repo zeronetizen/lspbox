@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.8.5";
+    private static final String MODULE_VERSION = "0.8.6";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -124,6 +124,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + " device=" + android.os.Build.DEVICE);
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
+        selfCheckAvailability();
         int installed = 0;
         try {
             Class<?> manager = Class.forName(
@@ -249,6 +250,44 @@ public class MainHook implements IXposedHookLoadPackage {
             log("prefs logger failed: " + t);
         }
         log("availability answers installed");
+    }
+
+    // Verify framework-class answers actually fire in this
+    // process by calling them ourselves once at load.
+    private static void selfCheckAvailability() {
+        new Thread(() -> {
+            try {
+                Thread.sleep(3000);
+                Class<?> at = Class.forName(
+                        "android.app.ActivityThread");
+                Object app = at.getMethod("currentApplication")
+                        .invoke(null);
+                if (app == null) {
+                    log("selfcheck no application");
+                    return;
+                }
+                android.content.Context ctx =
+                        (android.content.Context) app;
+                android.app.KeyguardManager km =
+                        ctx.getSystemService(
+                                android.app.KeyguardManager.class);
+                log("selfcheck isDeviceSecure="
+                        + (km == null ? "null"
+                                : km.isDeviceSecure()));
+                Object bm = ctx.getSystemService(
+                        "biometric");
+                if (bm != null) {
+                    Object r = bm.getClass().getMethod(
+                            "canAuthenticate", int.class)
+                            .invoke(bm, 0x800f);
+                    log("selfcheck canAuthenticate=" + r);
+                } else {
+                    log("selfcheck biometric null");
+                }
+            } catch (Throwable t) {
+                log("selfcheck failed: " + t);
+            }
+        }).start();
     }
 
     private static class ServiceLogger extends XC_MethodHook {
