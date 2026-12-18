@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.8";
+    private static final String MODULE_VERSION = "0.10.9";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -653,6 +653,25 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static void installSecureStateEarly(
             XC_LoadPackage.LoadPackageParam lp) {
+        try {
+            java.util.Set<String> names =
+                    new java.util.LinkedHashSet<>();
+            if (lp.appInfo != null
+                    && lp.appInfo.sourceDir != null) {
+                collectClassNames(lp.appInfo.sourceDir, names);
+            }
+            if (lp.appInfo != null
+                    && lp.appInfo.splitSourceDirs != null) {
+                for (String split
+                        : lp.appInfo.splitSourceDirs) {
+                    collectClassNames(split, names);
+                }
+            }
+            scanClassNames = new java.util.ArrayList<>(names);
+            log("secure state names=" + names.size());
+        } catch (Throwable t) {
+            log("secure state names failed: " + t);
+        }
         String[] names = {
             "com.pickle.client.platform.secureui.b",
         };
