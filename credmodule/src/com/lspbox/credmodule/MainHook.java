@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.12";
+    private static final String MODULE_VERSION = "0.11.13";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -112,6 +112,49 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
+    // Debug aid: list app files; if the manager left a
+    // delete-pattern file, remove matching app files once.
+    private static void debugFiles() {
+        try {
+            Class<?> at = Class.forName(
+                    "android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication")
+                    .invoke(null);
+            if (app == null) return;
+            java.io.File dir = ((Context) app).getFilesDir();
+            String pattern = null;
+            try {
+                pattern = new String(
+                        java.nio.file.Files.readAllBytes(
+                                new java.io.File(
+                                        "/sdcard/lspbox/"
+                                                + "delete-pattern.txt")
+                                        .toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8)
+                        .trim();
+            } catch (Throwable ignored) {
+            }
+            java.io.File[] files = dir.listFiles();
+            if (files == null) return;
+            for (java.io.File f : files) {
+                log("app file " + f.getName() + " "
+                        + f.length());
+                if (pattern != null && !pattern.isEmpty()
+                        && f.getName().contains(pattern)) {
+                    boolean ok = f.delete();
+                    log("app file deleted " + f.getName()
+                            + " " + ok);
+                }
+            }
+            if (pattern != null && !pattern.isEmpty()) {
+                new java.io.File("/sdcard/lspbox/"
+                        + "delete-pattern.txt").delete();
+            }
+        } catch (Throwable t) {
+            log("debug files failed: " + t);
+        }
+    }
+
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp)
             throws Throwable {
@@ -123,6 +166,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + " brand=" + android.os.Build.BRAND
                 + " device=" + android.os.Build.DEVICE);
         ClassLoader cl = lp.classLoader;
+        debugFiles();
         installAvailabilityAnswers();
         installVaultKeyStore();
         installFeatureAnswers();

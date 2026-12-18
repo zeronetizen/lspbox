@@ -114,6 +114,25 @@ public class MainActivity extends Activity {
         clearConfirm.setOnClickListener(v -> clearConfirmKey());
         root.addView(clearConfirm);
 
+        EditText deletePattern = new EditText(this);
+        deletePattern.setHint("删除目标应用文件（文件名包含）");
+        root.addView(deletePattern);
+        Button deleteFiles = new Button(this);
+        deleteFiles.setText("下次启动删除匹配文件");
+        deleteFiles.setOnClickListener(v -> {
+            try {
+                java.nio.file.Files.write(
+                        new java.io.File("/sdcard/lspbox/"
+                                + "delete-pattern.txt").toPath(),
+                        deletePattern.getText().toString()
+                                .trim().getBytes("UTF-8"));
+                setStatus("已设置，重启目标应用生效");
+            } catch (Exception e) {
+                setStatus("设置失败: " + e);
+            }
+        });
+        root.addView(deleteFiles);
+
         TextView threadLabel = new TextView(this);
         threadLabel.setText("下载线程数（1-32，改完点保存，下次下载生效；改线程数后旧断点会重下）");
         threadLabel.setPadding(0, 48, 0, 8);
