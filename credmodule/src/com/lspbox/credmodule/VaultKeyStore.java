@@ -56,6 +56,15 @@ public final class VaultKeyStore {
                         e.getString("pub"),
                         android.util.Base64.NO_WRAP);
                 String alg = e.optString("alg", "EC");
+                if ("secret".equals(e.optString("type"))) {
+                    byte[] raw = android.util.Base64.decode(
+                            e.getString("priv"),
+                            android.util.Base64.NO_WRAP);
+                    SECRETS.put(alias,
+                            new javax.crypto.spec
+                                    .SecretKeySpec(raw, alg));
+                    continue;
+                }
                 java.security.KeyFactory kf =
                         java.security.KeyFactory
                                 .getInstance(alg);
@@ -95,6 +104,24 @@ public final class VaultKeyStore {
                         android.util.Base64.NO_WRAP));
                 e.put("alg",
                         pair.getPrivate().getAlgorithm());
+                root.put(en.getKey(), e);
+            }
+            for (Map.Entry<String,
+                    javax.crypto.SecretKey> en
+                    : SECRETS.entrySet()) {
+                if (en.getValue().getEncoded() == null) {
+                    continue;
+                }
+                org.json.JSONObject e =
+                        new org.json.JSONObject();
+                e.put("type", "secret");
+                e.put("priv", android.util.Base64
+                        .encodeToString(
+                                en.getValue().getEncoded(),
+                                android.util.Base64.NO_WRAP));
+                e.put("pub", "");
+                e.put("alg",
+                        en.getValue().getAlgorithm());
                 root.put(en.getKey(), e);
             }
             STORE.getParentFile().mkdirs();
@@ -228,7 +255,8 @@ public final class VaultKeyStore {
         @Override
         public void engineDeleteEntry(String alias) {
             ensureLoaded();
-            if (ENTRIES.remove(alias) != null) {
+            if (ENTRIES.remove(alias) != null
+                    || SECRETS.remove(alias) != null) {
                 persist();
                 MainHook.log("vault deleteEntry " + alias);
                 return;
@@ -417,6 +445,7 @@ public final class VaultKeyStore {
             if (alias != null) {
                 ensureLoaded();
                 SECRETS.put(alias, key);
+                persist();
             }
             MainHook.log("vault secret generated alias="
                     + alias);
