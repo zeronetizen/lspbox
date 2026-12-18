@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.9";
+    private static final String MODULE_VERSION = "0.10.0";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -127,6 +127,7 @@ public class MainHook implements IXposedHookLoadPackage {
         installVaultKeyStore();
         installFeatureAnswers();
         installPromptAnswers();
+        installKeyInfoAnswers();
         selfCheckAvailability();
         int installed = 0;
         try {
@@ -491,6 +492,64 @@ public class MainHook implements IXposedHookLoadPackage {
                     log("prompt deliver failed: " + t);
                 }
             }).start();
+        }
+    }
+
+    private static void installKeyInfoAnswers() {
+        try {
+            Method m = javax.crypto.SecretKeyFactory.class
+                    .getMethod("getKeySpec", java.security.Key.class,
+                            Class.class);
+            XposedBridge.hookMethod(m, new KeyInfoAnswer());
+            log("keyinfo answers installed");
+        } catch (Throwable t) {
+            log("keyinfo answers failed: " + t);
+        }
+    }
+
+    private static class KeyInfoAnswer extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Class<?> spec = (Class<?>) param.args[1];
+            if (spec != null && spec.getName()
+                    .endsWith("KeyInfo")) {
+                Object info = java.lang.reflect.Proxy
+                        .newProxyInstance(
+                                spec.getClassLoader(),
+                                new Class<?>[]{spec},
+                                new KeyInfoHandler());
+                param.setResult(info);
+                log("keyinfo answered");
+            }
+        }
+    }
+
+    private static class KeyInfoHandler
+            implements java.lang.reflect.InvocationHandler {
+        @Override
+        public Object invoke(Object proxy, Method method,
+                Object[] args) {
+            String name = method.getName();
+            Class<?> rt = method.getReturnType();
+            log("keyinfo query " + name);
+            if (rt == boolean.class) {
+                return true;
+            }
+            if (rt == int.class) {
+                return 0;
+            }
+            if (rt == long.class) {
+                return 0L;
+            }
+            if (rt == String.class) {
+                return "";
+            }
+            if (rt.isArray()) {
+                return java.lang.reflect.Array.newInstance(
+                        rt.getComponentType(), 0);
+            }
+            return null;
         }
     }
 
