@@ -187,7 +187,7 @@ public final class VaultKeyStore {
                 return secret;
             }
             try {
-                return real == null ? null
+                Certificate[] chain = real == null ? null
                         : real.getKey(alias, password);
             } catch (Throwable t) {
                 return null;
@@ -210,8 +210,12 @@ public final class VaultKeyStore {
                 }
             }
             try {
-                return real == null ? null
+                Certificate[] chain = real == null ? null
                         : real.getCertificateChain(alias);
+                MainHook.log("vault cert chain " + alias
+                        + " len=" + (chain == null
+                                ? -1 : chain.length));
+                return chain;
             } catch (Throwable t) {
                 return null;
             }
