@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.3";
+    private static final String MODULE_VERSION = "0.11.4";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -128,6 +128,7 @@ public class MainHook implements IXposedHookLoadPackage {
         installFeatureAnswers();
         installPromptAnswers();
         installKeyInfoAnswers();
+        installCryptoLog();
         selfCheckAvailability();
         int installed = 0;
         try {
@@ -445,6 +446,36 @@ public class MainHook implements IXposedHookLoadPackage {
                     log(sb.toString());
                 }
             }
+        }
+    }
+
+    private static void installCryptoLog() {
+        try {
+            for (String name : new String[]{"initSign",
+                    "initVerify"}) {
+                Method m = java.security.Signature.class
+                        .getMethod(name,
+                                java.security.Key.class);
+                XposedBridge.hookMethod(m, new CryptoLogger());
+            }
+            Method sign = java.security.Signature.class
+                    .getMethod("sign");
+            XposedBridge.hookMethod(sign, new CryptoLogger());
+            log("crypto log installed");
+        } catch (Throwable t) {
+            log("crypto log failed: " + t);
+        }
+    }
+
+    private static class CryptoLogger extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param)
+                throws Throwable {
+            log("crypto " + param.args.length + " args result="
+                    + (param.getResult() == null
+                            ? "null"
+                            : param.getResult().getClass()
+                                    .getSimpleName()));
         }
     }
 
