@@ -138,7 +138,26 @@ public class MainHook implements IXposedHookLoadPackage {
                     new StartLogger());
         } catch (Throwable ignored) {
         }
+        try {
+            Method getInt = android.provider.Settings.Secure.class
+                    .getMethod("getInt",
+                            android.content.ContentResolver.class,
+                            String.class, int.class);
+            XposedBridge.hookMethod(getInt, new SecureLogger());
+        } catch (Throwable ignored) {
+        }
         log("availability answers installed");
+    }
+
+    private static class SecureLogger extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                log("secure getInt " + param.args[1]
+                        + "=" + param.getResult());
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static class DialogLogger extends XC_MethodHook {
