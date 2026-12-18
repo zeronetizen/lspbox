@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.7.7";
+    private static final String MODULE_VERSION = "0.7.8";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -414,6 +414,17 @@ public class MainHook implements IXposedHookLoadPackage {
                         } catch (Throwable ignored) {
                         }
                     }
+                }
+                // Classes holding a KeyguardManager field.
+                try {
+                    for (java.lang.reflect.Field f
+                            : candidate.getDeclaredFields()) {
+                        if (f.getType()
+                                == android.app.KeyguardManager.class) {
+                            log("keyguard field class " + name);
+                        }
+                    }
+                } catch (Throwable ignored) {
                 }
                 // Gate objects built with a KeyguardManager:
                 // answer their boolean queries as available.
