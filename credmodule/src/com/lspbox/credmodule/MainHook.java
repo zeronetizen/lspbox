@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.1";
+    private static final String MODULE_VERSION = "0.9.2";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -338,12 +338,19 @@ public class MainHook implements IXposedHookLoadPackage {
             if ("AndroidKeyStore".equals(provider)) {
                 // getInstance below names our provider, so
                 // this redirect does not re-enter.
-                param.setResult(java.security.KeyPairGenerator
-                        .getInstance((String) param.args[0],
-                                "LSPBoxVault"));
+                param.setResult(new VaultGenerator(
+                        (String) param.args[0]));
                 log("vault generator handed out "
                         + param.args[0]);
             }
+        }
+    }
+
+    private static class VaultGenerator
+            extends java.security.KeyPairGenerator {
+        VaultGenerator(String algorithm) {
+            super(new VaultKeyStore.GeneratorSpi(),
+                    VaultKeyStore.provider(), algorithm);
         }
     }
 

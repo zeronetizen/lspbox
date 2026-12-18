@@ -35,20 +35,42 @@ public final class VaultKeyStore {
         };
         p.put("KeyStore.AndroidKeyStore",
                 Spi.class.getName());
-        p.put("KeyPairGenerator.EC",
-                GeneratorSpi.class.getName());
-        p.put("KeyPairGenerator.RSA",
-                GeneratorSpi.class.getName());
         return p;
     }
 
+    static java.security.KeyStore realStore() {
+        try {
+            java.security.Provider sys =
+                    java.security.Security
+                            .getProvider("AndroidKeyStore");
+            java.security.KeyStore ks = sys == null
+                    ? null
+                    : java.security.KeyStore.getInstance(
+                            "AndroidKeyStore", sys);
+            if (ks != null) {
+                ks.load(null);
+            }
+            return ks;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public static class Spi extends KeyStoreSpi {
+        private final java.security.KeyStore real =
+                realStore();
         @Override
         public Key engineGetKey(String alias, char[] password) {
             KeyPair pair = ENTRIES.get(alias);
-            MainHook.log("vault getKey " + alias + " -> "
-                    + (pair != null));
-            return pair == null ? null : pair.getPrivate();
+            if (pair != null) {
+                return pair.getPrivate();
+            }
+            try {
+                return real == null ? null
+                        : real.getKey(alias, password);
+            } catch (Throwable t) {
+                return null;
+            }
         }
 
         @Override
@@ -91,8 +113,16 @@ public final class VaultKeyStore {
 
         @Override
         public void engineDeleteEntry(String alias) {
-            ENTRIES.remove(alias);
-            MainHook.log("vault deleteEntry " + alias);
+            if (ENTRIES.remove(alias) != null) {
+                MainHook.log("vault deleteEntry " + alias);
+                return;
+            }
+            try {
+                if (real != null) {
+                    real.deleteEntry(alias);
+                }
+            } catch (Throwable ignored) {
+            }
         }
 
         @Override
@@ -103,10 +133,15 @@ public final class VaultKeyStore {
 
         @Override
         public boolean engineContainsAlias(String alias) {
-            boolean has = ENTRIES.containsKey(alias);
-            MainHook.log("vault containsAlias " + alias
-                    + "=" + has);
-            return has;
+            if (ENTRIES.containsKey(alias)) {
+                return true;
+            }
+            try {
+                return real != null
+                        && real.containsAlias(alias);
+            } catch (Throwable t) {
+                return false;
+            }
         }
 
         @Override
@@ -175,9 +210,23 @@ public final class VaultKeyStore {
         @Override
         public KeyPair generateKeyPair() {
             try {
-                java.security.KeyPairGenerator gen =
-                        java.security.KeyPairGenerator
-                                .getInstance(algorithm);
+                java.security.KeyPairGenerator gen = null;
+                for (java.security.Provider prov :
+                        java.security.Security.getProviders()) {
+                    if ("LSPBoxVault".equals(prov.getName())) {
+                        continue;
+                    }
+                    try {
+                        gen = java.security.KeyPairGenerator
+                                .getInstance(algorithm, prov);
+                        break;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (gen == null) {
+                    throw new IllegalStateException(
+                            "no generator");
+                }
                 if ("EC".equals(algorithm)) {
                     gen.initialize(
                             new java.security.spec.ECGenParameterSpec(
