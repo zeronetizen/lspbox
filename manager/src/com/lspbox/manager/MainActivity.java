@@ -104,6 +104,11 @@ public class MainActivity extends Activity {
         modules.setOnClickListener(v -> showModules());
         root.addView(modules);
 
+        Button stopTargets = new Button(this);
+        stopTargets.setText("终止目标应用");
+        stopTargets.setOnClickListener(v -> stopTargets());
+        root.addView(stopTargets);
+
         TextView threadLabel = new TextView(this);
         threadLabel.setText("下载线程数（1-32，改完点保存，下次下载生效；改线程数后旧断点会重下）");
         threadLabel.setPadding(0, 48, 0, 8);
@@ -414,6 +419,53 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
+    }
+
+    private void stopTargets() {
+        java.util.Set<String> pkgs =
+                new java.util.LinkedHashSet<>();
+        try {
+            java.io.File f =
+                    new java.io.File("/sdcard/lspbox/config.json");
+            String text = new String(
+                    java.nio.file.Files.readAllBytes(
+                            f.toPath()), "UTF-8");
+            org.json.JSONArray modules =
+                    new org.json.JSONObject(text)
+                            .optJSONArray("modules");
+            if (modules != null) {
+                for (int i = 0; i < modules.length(); i++) {
+                    org.json.JSONArray scope = modules
+                            .getJSONObject(i)
+                            .optJSONArray("scope");
+                    if (scope != null) {
+                        for (int j = 0; j < scope.length();
+                                j++) {
+                            String pkg = scope.optString(j);
+                            if (pkg != null
+                                    && !pkg.isEmpty()) {
+                                pkgs.add(pkg.trim());
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        android.app.ActivityManager am =
+                (android.app.ActivityManager)
+                        getSystemService(ACTIVITY_SERVICE);
+        int stopped = 0;
+        for (String pkg : pkgs) {
+            try {
+                am.killBackgroundProcesses(pkg);
+                stopped++;
+            } catch (Throwable ignored) {
+            }
+        }
+        status.setText(stopped == 0
+                ? "没有作用域目标应用"
+                : "已终止 " + stopped + " 个目标应用");
     }
 
     private void showModules() {
