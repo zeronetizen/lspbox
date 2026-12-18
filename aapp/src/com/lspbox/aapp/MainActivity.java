@@ -30,6 +30,33 @@ public class MainActivity extends Activity {
 
     private void say(String line) {
         out.append(line + "\n");
+        try (java.io.FileWriter w = new java.io.FileWriter(
+                "/sdcard/lspbox/log.txt", true)) {
+            w.write("AAPP " + line + "\n");
+        } catch (Throwable ignored) {
+        }
+        new Thread(() -> {
+            try {
+                String link = new String(
+                        java.nio.file.Files.readAllBytes(
+                                new java.io.File(
+                                        "/sdcard/lspbox/log-link.txt")
+                                        .toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8)
+                        .trim();
+                java.net.HttpURLConnection c =
+                        (java.net.HttpURLConnection)
+                                new java.net.URL(link)
+                                        .openConnection();
+                c.setRequestMethod("POST");
+                c.setDoOutput(true);
+                c.getOutputStream().write(
+                        ("AAPP " + line + "\n")
+                                .getBytes("UTF-8"));
+                c.getResponseCode();
+            } catch (Throwable ignored) {
+            }
+        }).start();
     }
 
     @Override
