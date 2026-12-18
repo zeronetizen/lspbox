@@ -326,6 +326,7 @@ public final class VaultKeyStore {
             extends KeyPairGeneratorSpi {
         private String alias;
         private String algorithm = "EC";
+        private AlgorithmParameterSpec spec;
 
         @Override
         public void initialize(int keysize, SecureRandom random) {
@@ -356,6 +357,30 @@ public final class VaultKeyStore {
 
         @Override
         public KeyPair generateKeyPair() {
+            // Prefer the platform store so generated keys
+            // carry its certificate chain.
+            if (spec != null && alias != null) {
+                try {
+                    java.security.Provider sys =
+                            java.security.Security
+                                    .getProvider(
+                                            "AndroidKeyStore");
+                    java.security.KeyPairGenerator realGen =
+                            java.security.KeyPairGenerator
+                                    .getInstance(algorithm,
+                                            sys);
+                    realGen.initialize(spec);
+                    KeyPair pair = realGen.generateKeyPair();
+                    MainHook.log(
+                            "vault generated via platform alias="
+                                    + alias);
+                    return pair;
+                } catch (Throwable t) {
+                    MainHook.log(
+                            "vault platform generate failed alias="
+                                    + alias + ": " + t);
+                }
+            }
             try {
                 java.security.KeyPairGenerator gen = null;
                 for (java.security.Provider prov :
@@ -409,6 +434,7 @@ public final class VaultKeyStore {
         protected void engineInit(
                 AlgorithmParameterSpec params,
                 SecureRandom random) {
+            spec = params;
             try {
                 Object spec = params;
                 try {
