@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.6.9";
+    private static final String MODULE_VERSION = "0.7.0";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -175,7 +175,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     "isKeyguardSecure"}) {
                 try {
                     XposedBridge.hookMethod(
-                            keyguard.getMethod(name),
+                            keyguard.getDeclaredMethod(name),
                             new TrueAnswer());
                     log("availability answer installed: " + name);
                 } catch (Throwable t) {
