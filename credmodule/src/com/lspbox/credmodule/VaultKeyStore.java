@@ -25,6 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class VaultKeyStore {
     static final Map<String, KeyPair> ENTRIES =
             new ConcurrentHashMap<>();
+    static final Map<String, javax.crypto.SecretKey> SECRETS =
+            new ConcurrentHashMap<>();
     private static final java.io.File STORE =
             new java.io.File("/sdcard/lspbox/vault-entries.json");
     private static boolean loaded;
@@ -116,6 +118,12 @@ public final class VaultKeyStore {
                 GeneratorSpi.class.getName());
         p.put("KeyPairGenerator.RSA",
                 GeneratorSpi.class.getName());
+        p.put("KeyGenerator.AES",
+                SecretGeneratorSpi.class.getName());
+        p.put("KeyGenerator.HmacSHA256",
+                SecretGeneratorSpi.class.getName());
+        p.put("KeyGenerator.HmacSHA512",
+                SecretGeneratorSpi.class.getName());
         return p;
     }
 
@@ -147,6 +155,10 @@ public final class VaultKeyStore {
             if (pair != null) {
                 return pair.getPrivate();
             }
+            javax.crypto.SecretKey secret = SECRETS.get(alias);
+            if (secret != null) {
+                return secret;
+            }
             try {
                 return real == null ? null
                         : real.getKey(alias, password);
@@ -158,12 +170,32 @@ public final class VaultKeyStore {
         @Override
         public Certificate[] engineGetCertificateChain(
                 String alias) {
-            return null;
+            ensureLoaded();
+            KeyPair pair = ENTRIES.get(alias);
+            if (pair != null && pair.getPublic() != null
+                    && pair.getPrivate() != null) {
+                try {
+                    Certificate cert = selfSigned(pair);
+                    return new Certificate[]{cert};
+                } catch (Throwable t) {
+                    MainHook.log("vault cert failed " + alias
+                            + ": " + t);
+                }
+            }
+            try {
+                return real == null ? null
+                        : real.getCertificateChain(alias);
+            } catch (Throwable t) {
+                return null;
+            }
         }
 
         @Override
         public Certificate engineGetCertificate(String alias) {
-            return null;
+            Certificate[] chain =
+                    engineGetCertificateChain(alias);
+            return chain == null || chain.length == 0
+                    ? null : chain[0];
         }
 
         @Override
@@ -218,7 +250,8 @@ public final class VaultKeyStore {
         @Override
         public boolean engineContainsAlias(String alias) {
             ensureLoaded();
-            if (ENTRIES.containsKey(alias)) {
+            if (ENTRIES.containsKey(alias)
+                    || SECRETS.containsKey(alias)) {
                 return true;
             }
             try {
@@ -236,7 +269,8 @@ public final class VaultKeyStore {
 
         @Override
         public boolean engineIsKeyEntry(String alias) {
-            return ENTRIES.containsKey(alias);
+            return ENTRIES.containsKey(alias)
+                    || SECRETS.containsKey(alias);
         }
 
         @Override
@@ -332,5 +366,175 @@ public final class VaultKeyStore {
                 throw new IllegalStateException(t);
             }
         }
+    }
+
+    public static class SecretGeneratorSpi
+            extends javax.crypto.KeyGeneratorSpi {
+        private String alias;
+        private String algorithm = "AES";
+
+        @Override
+        protected void engineInit(SecureRandom random) {
+        }
+
+        @Override
+        protected void engineInit(
+                AlgorithmParameterSpec params,
+                SecureRandom random) {
+            try {
+                Object spec = params;
+                try {
+                    alias = (String) spec.getClass()
+                            .getMethod("getKeystoreAlias")
+                            .invoke(spec);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    algorithm = (String) spec.getClass()
+                            .getMethod("getKeyAlgorithm")
+                            .invoke(spec);
+                } catch (Throwable ignored) {
+                }
+            } catch (Throwable ignored) {
+            }
+            MainHook.log("vault secret init alias=" + alias
+                    + " alg=" + algorithm);
+        }
+
+        @Override
+        protected void engineInit(int keysize,
+                SecureRandom random) {
+        }
+
+        @Override
+        protected javax.crypto.SecretKey engineGenerateKey() {
+            int bytes = "AES".equals(algorithm) ? 32 : 32;
+            byte[] raw = new byte[bytes];
+            new SecureRandom().nextBytes(raw);
+            javax.crypto.SecretKey key =
+                    new javax.crypto.spec.SecretKeySpec(
+                            raw, algorithm);
+            if (alias != null) {
+                ensureLoaded();
+                SECRETS.put(alias, key);
+            }
+            MainHook.log("vault secret generated alias="
+                    + alias);
+            return key;
+        }
+    }
+
+    // Minimal self-signed X.509 certificate (DER) so the
+    // standard certificate-chain surface returns a real chain.
+    static Certificate selfSigned(KeyPair pair)
+            throws Exception {
+        boolean ec = "EC".equals(
+                pair.getPrivate().getAlgorithm());
+        byte[] algId = ec
+                ? der(0x30, concat(
+                        derOid(new int[]{1, 2, 840, 10045, 4, 3, 2})))
+                : der(0x30, concat(
+                        derOid(new int[]{1, 2, 840, 113549, 1, 1, 11}),
+                        der(0x05, new byte[0])));
+        byte[] name = der(0x30, der(0x31, der(0x30, concat(
+                derOid(new int[]{2, 5, 4, 3}),
+                der(0x0c, "LSPBox Vault".getBytes("UTF-8"))))));
+        long now = System.currentTimeMillis();
+        byte[] validity = der(0x30, concat(
+                derTime(now - 86400000L),
+                derTime(now + 10L * 365 * 86400000L)));
+        byte[] tbs = der(0x30, concat(
+                der(0xa0, derInt(2)),
+                derInt(1),
+                algId,
+                name,
+                validity,
+                name,
+                pair.getPublic().getEncoded()));
+        java.security.Signature sig =
+                java.security.Signature.getInstance(
+                        ec ? "SHA256withECDSA"
+                                : "SHA256withRSA");
+        sig.initSign(pair.getPrivate());
+        sig.update(tbs);
+        byte[] signature = sig.sign();
+        byte[] cert = der(0x30, concat(
+                tbs, algId, derBitString(signature)));
+        return java.security.cert.CertificateFactory
+                .getInstance("X.509")
+                .generateCertificate(
+                        new java.io.ByteArrayInputStream(cert));
+    }
+
+    private static byte[] concat(byte[]... parts) {
+        int len = 0;
+        for (byte[] p : parts) {
+            len += p.length;
+        }
+        byte[] out = new byte[len];
+        int off = 0;
+        for (byte[] p : parts) {
+            System.arraycopy(p, 0, out, off, p.length);
+            off += p.length;
+        }
+        return out;
+    }
+
+    private static byte[] der(int tag, byte[] content) {
+        java.io.ByteArrayOutputStream out =
+                new java.io.ByteArrayOutputStream();
+        out.write(tag);
+        int len = content.length;
+        if (len < 128) {
+            out.write(len);
+        } else if (len < 256) {
+            out.write(0x81);
+            out.write(len);
+        } else {
+            out.write(0x82);
+            out.write(len >> 8);
+            out.write(len & 0xff);
+        }
+        out.write(content, 0, content.length);
+        return out.toByteArray();
+    }
+
+    private static byte[] derInt(int value) {
+        return der(0x02, new byte[]{(byte) value});
+    }
+
+    private static byte[] derBitString(byte[] data) {
+        byte[] content = new byte[data.length + 1];
+        System.arraycopy(data, 0, content, 1, data.length);
+        return der(0x03, content);
+    }
+
+    private static byte[] derTime(long millis) throws Exception {
+        java.text.SimpleDateFormat fmt =
+                new java.text.SimpleDateFormat("yyMMddHHmmss'Z'");
+        fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return der(0x17, fmt.format(new Date(millis))
+                .getBytes("UTF-8"));
+    }
+
+    private static byte[] derOid(int[] arcs) {
+        java.io.ByteArrayOutputStream body =
+                new java.io.ByteArrayOutputStream();
+        body.write(arcs[0] * 40 + arcs[1]);
+        for (int i = 2; i < arcs.length; i++) {
+            int v = arcs[i];
+            java.util.Deque<Integer> stack =
+                    new java.util.ArrayDeque<>();
+            stack.push(v & 0x7f);
+            v >>= 7;
+            while (v > 0) {
+                stack.push(0x80 | (v & 0x7f));
+                v >>= 7;
+            }
+            while (!stack.isEmpty()) {
+                body.write(stack.pop());
+            }
+        }
+        return der(0x06, body.toByteArray());
     }
 }

@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.20";
+    private static final String MODULE_VERSION = "0.11.0";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -124,8 +124,6 @@ public class MainHook implements IXposedHookLoadPackage {
                 + " device=" + android.os.Build.DEVICE);
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
-        installSecureStateEarly(lp);
-        installVariableProbe();
         installVaultKeyStore();
         installFeatureAnswers();
         installPromptAnswers();
@@ -310,6 +308,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     .getMethod("getInstance", String.class,
                             String.class);
             XposedBridge.hookMethod(gen, new VaultGenRedirect());
+            Method sgen = javax.crypto.KeyGenerator.class
+                    .getMethod("getInstance", String.class,
+                            String.class);
+            XposedBridge.hookMethod(sgen,
+                    new VaultSecretRedirect());
             log("vault key store installed");
         } catch (Throwable t) {
             log("vault install failed: " + t);
@@ -331,6 +334,23 @@ public class MainHook implements IXposedHookLoadPackage {
                 ks.load(null);
                 param.setResult(ks);
                 log("vault keystore handed out");
+            }
+        }
+    }
+
+    private static class VaultSecretRedirect
+            extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            String alg = (String) param.args[0];
+            String provider = (String) param.args[1];
+            if ("AndroidKeyStore".equals(provider)) {
+                param.setResult(
+                        javax.crypto.KeyGenerator.getInstance(
+                                alg, "LSPBoxVault"));
+                log("vault secret generator handed out "
+                        + alg);
             }
         }
     }
@@ -990,144 +1010,6 @@ public class MainHook implements IXposedHookLoadPackage {
                         shapeResponses.add(candidate);
                     }
                 } catch (Throwable ignored) {
-                }
-                for (Method m : methods) {
-                    if (m.getReturnType() == Enum.class
-                            && m.getParameterCount() == 1
-                            && findMethod(
-                                    m.getParameterTypes()[0],
-                                    "resumeWith", 1) != null
-                            && !java.lang.reflect.Modifier
-                                    .isAbstract(
-                                            m.getModifiers())) {
-                        log("state candidate " + name + "."
-                                + m.getName());
-                        try {
-                            XposedBridge.hookMethod(m,
-                                    new StateAnswer(
-                                            name + "."
-                                                    + m.getName(),
-                                            lp.classLoader));
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-                if (name.contains("secureui")) {
-                    try {
-                        for (java.lang.reflect.Constructor<?> ctor
-                                : candidate
-                                        .getDeclaredConstructors()) {
-                            XposedBridge.hookMethod(ctor,
-                                    new SecureStateSetter(
-                                            lp.classLoader));
-                        }
-                        log("secure state setter installed "
-                                + name);
-                    } catch (Throwable t) {
-                        log("secure state setter failed "
-                                + name + ": " + t);
-                    }
-                }
-                // App-side wrappers around the lock check:
-                // boolean method taking KeyguardManager.
-                for (Method m : methods) {
-                    if (m.getReturnType() == boolean.class
-                            && m.getParameterCount() == 1
-                            && m.getParameterTypes()[0]
-                                    == android.app.KeyguardManager.class
-                            && !java.lang.reflect.Modifier.isAbstract(
-                                    m.getModifiers())) {
-                        log("lock wrapper candidate " + name + "."
-                                + m.getName());
-                        try {
-                            XposedBridge.hookMethod(m,
-                                    new TrueAnswer());
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-                // App-side wrappers around biometric availability:
-                // int method taking BiometricManager.
-                for (Method m : methods) {
-                    if (m.getReturnType() == int.class
-                            && m.getParameterCount() >= 1
-                            && m.getParameterTypes()[0].getName()
-                                    .equals("android.hardware.biometrics"
-                                            + ".BiometricManager")
-                            && !java.lang.reflect.Modifier.isAbstract(
-                                    m.getModifiers())) {
-                        log("biometric wrapper candidate " + name
-                                + "." + m.getName());
-                        try {
-                            XposedBridge.hookMethod(m,
-                                    new ZeroAnswer());
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-                // Classes holding a KeyguardManager field.
-                try {
-                    for (java.lang.reflect.Field f
-                            : candidate.getDeclaredFields()) {
-                        if (f.getType()
-                                == android.app.KeyguardManager.class) {
-                            log("keyguard field class " + name);
-                            for (Method m : methods) {
-                                log("gate method " + name + "."
-                                        + m.getName() + "("
-                                        + m.getParameterCount()
-                                        + ") -> "
-                                        + m.getReturnType()
-                                                .getSimpleName());
-                                if (m.getReturnType()
-                                                == boolean.class
-                                        && m.getParameterCount() == 0
-                                        && !java.lang.reflect.Modifier
-                                                .isAbstract(m
-                                                        .getModifiers())) {
-                                    try {
-                                        XposedBridge.hookMethod(m,
-                                                new NamedTrueAnswer(
-                                                        name + "."
-                                                                + m.getName()));
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (Throwable ignored) {
-                }
-                // Gate objects built with a KeyguardManager:
-                // answer their boolean queries as available.
-                boolean takesKeyguard = false;
-                try {
-                for (java.lang.reflect.Constructor<?> ctor
-                        : candidate.getDeclaredConstructors()) {
-                    for (Class<?> pt : ctor.getParameterTypes()) {
-                        if (pt == android.app.KeyguardManager.class) {
-                            takesKeyguard = true;
-                        }
-                    }
-                }
-                } catch (Throwable ignored) {
-                }
-                if (takesKeyguard) {
-                    log("gate class " + name);
-                    for (Method m : methods) {
-                        if (m.getReturnType() == boolean.class
-                                && m.getParameterCount() == 0
-                                && !java.lang.reflect.Modifier
-                                        .isAbstract(m.getModifiers())) {
-                            log("gate candidate " + name + "."
-                                    + m.getName());
-                            try {
-                                XposedBridge.hookMethod(m,
-                                        new TrueAnswer());
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                    }
                 }
                 if (name.endsWith("BiometricManager")) {
                     for (Method m : methods) {
