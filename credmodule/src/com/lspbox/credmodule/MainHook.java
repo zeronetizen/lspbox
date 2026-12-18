@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.10";
+    private static final String MODULE_VERSION = "0.11.11";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -565,6 +565,19 @@ public class MainHook implements IXposedHookLoadPackage {
                     .getMethod("getKeySpec", javax.crypto.SecretKey.class,
                             Class.class);
             XposedBridge.hookMethod(m, new KeyInfoAnswer());
+            Method m2 = java.security.KeyFactory.class
+                    .getMethod("getKeySpec",
+                            java.security.Key.class, Class.class);
+            XposedBridge.hookMethod(m2, new KeyInfoAnswer());
+            Class<?> info = Class.forName(
+                    "android.security.keystore.KeyInfo");
+            for (Method mm : info.getDeclaredMethods()) {
+                if (mm.getName().startsWith("get")
+                        || mm.getName().startsWith("is")) {
+                    XposedBridge.hookMethod(mm,
+                            new KeyInfoMethodAnswer(mm));
+                }
+            }
             log("keyinfo answers installed");
         } catch (Throwable t) {
             log("keyinfo answers failed: " + t);
@@ -578,13 +591,57 @@ public class MainHook implements IXposedHookLoadPackage {
             Class<?> spec = (Class<?>) param.args[1];
             if (spec != null && spec.getName()
                     .endsWith("KeyInfo")) {
-                Object info = java.lang.reflect.Proxy
-                        .newProxyInstance(
-                                spec.getClassLoader(),
-                                new Class<?>[]{spec},
-                                new KeyInfoHandler());
-                param.setResult(info);
+                Object info = null;
+                try {
+                    Class<?> unsafeClass = Class.forName(
+                            "sun.misc.Unsafe");
+                    java.lang.reflect.Field f =
+                            unsafeClass.getDeclaredField(
+                                    "theUnsafe");
+                    f.setAccessible(true);
+                    Object unsafe = f.get(null);
+                    info = unsafeClass.getMethod(
+                            "allocateInstance", Class.class)
+                            .invoke(unsafe, spec);
+                } catch (Throwable t) {
+                    log("keyinfo allocate failed: " + t);
+                }
+                if (info != null) {
+                    param.setResult(info);
+                }
                 log("keyinfo answered");
+            }
+        }
+    }
+
+    private static class KeyInfoMethodAnswer
+            extends XC_MethodHook {
+        private final Method method;
+
+        KeyInfoMethodAnswer(Method method) {
+            this.method = method;
+        }
+
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            String name = method.getName();
+            Class<?> rt = method.getReturnType();
+            log("keyinfo query " + name);
+            if (name.contains("ValidityDuration")) {
+                param.setResult(300);
+            } else if (rt == boolean.class) {
+                param.setResult(true);
+            } else if (rt == int.class) {
+                param.setResult(0);
+            } else if (rt == long.class) {
+                param.setResult(0L);
+            } else if (rt == String.class) {
+                param.setResult("");
+            } else if (rt.isArray()) {
+                param.setResult(
+                        java.lang.reflect.Array.newInstance(
+                                rt.getComponentType(), 0));
             }
         }
     }
