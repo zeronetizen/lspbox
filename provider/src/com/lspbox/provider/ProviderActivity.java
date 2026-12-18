@@ -95,7 +95,7 @@ public class ProviderActivity extends Activity {
             if (getReq != null
                     && !getReq.getCredentialOptions().isEmpty()) {
                 String json = null;
-                for (android.service.credentials.GetCredentialOption
+                for (android.credentials.CredentialOption
                         option : getReq.getCredentialOptions()) {
                     Bundle retrieval =
                             option.getCredentialRetrievalData();
@@ -167,7 +167,7 @@ public class ProviderActivity extends Activity {
                     CredentialProviderService
                             .EXTRA_GET_CREDENTIAL_REQUEST);
             if (getReq != null) {
-                for (android.service.credentials.GetCredentialOption
+                for (android.credentials.CredentialOption
                         option : getReq.getCredentialOptions()) {
                     Bundle data = option.getCredentialRetrievalData();
                     String text = data == null ? null
