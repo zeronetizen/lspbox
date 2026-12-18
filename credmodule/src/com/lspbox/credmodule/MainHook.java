@@ -34,6 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
+    private static final String MODULE_VERSION = "0.6.6";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -49,6 +50,13 @@ public class MainHook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp)
             throws Throwable {
+        log("module " + MODULE_VERSION + " in " + lp.packageName
+                + " process=" + lp.processName
+                + " sdk=" + android.os.Build.VERSION.SDK_INT
+                + " release=" + android.os.Build.VERSION.RELEASE
+                + " model=" + android.os.Build.MODEL
+                + " brand=" + android.os.Build.BRAND
+                + " device=" + android.os.Build.DEVICE);
         ClassLoader cl = lp.classLoader;
         installAvailabilityAnswers();
         int installed = 0;
