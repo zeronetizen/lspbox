@@ -109,6 +109,11 @@ public class MainActivity extends Activity {
         stopTargets.setOnClickListener(v -> stopTargets());
         root.addView(stopTargets);
 
+        Button clearConfirm = new Button(this);
+        clearConfirm.setText("清除确认密钥");
+        clearConfirm.setOnClickListener(v -> clearConfirmKey());
+        root.addView(clearConfirm);
+
         TextView threadLabel = new TextView(this);
         threadLabel.setText("下载线程数（1-32，改完点保存，下次下载生效；改线程数后旧断点会重下）");
         threadLabel.setPadding(0, 48, 0, 8);
@@ -418,6 +423,37 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    private void clearConfirmKey() {
+        try {
+            java.io.File f = new java.io.File(
+                    "/sdcard/lspbox/vault-entries.json");
+            String text = new String(
+                    java.nio.file.Files.readAllBytes(
+                            f.toPath()), "UTF-8");
+            org.json.JSONObject root =
+                    new org.json.JSONObject(text);
+            int removed = 0;
+            java.util.Iterator<String> keys = root.keys();
+            java.util.List<String> drop =
+                    new java.util.ArrayList<>();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                if (k.contains("confirmation")) {
+                    drop.add(k);
+                }
+            }
+            for (String k : drop) {
+                root.remove(k);
+                removed++;
+            }
+            java.nio.file.Files.write(f.toPath(),
+                    root.toString().getBytes("UTF-8"));
+            setStatus("已清除确认密钥 " + removed + " 个");
+        } catch (Exception e) {
+            setStatus("清除失败: " + e);
         }
     }
 
