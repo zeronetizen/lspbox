@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.0";
+    private static final String MODULE_VERSION = "0.10.1";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -498,7 +498,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private static void installKeyInfoAnswers() {
         try {
             Method m = javax.crypto.SecretKeyFactory.class
-                    .getMethod("getKeySpec", java.security.Key.class,
+                    .getMethod("getKeySpec", javax.crypto.SecretKey.class,
                             Class.class);
             XposedBridge.hookMethod(m, new KeyInfoAnswer());
             log("keyinfo answers installed");
