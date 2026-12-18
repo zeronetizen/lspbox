@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.10.6";
+    private static final String MODULE_VERSION = "0.10.7";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -606,6 +606,48 @@ public class MainHook implements IXposedHookLoadPackage {
         return null;
     }
 
+    private static class SecureStateSetter extends XC_MethodHook {
+        private final ClassLoader loader;
+
+        SecureStateSetter(ClassLoader loader) {
+            this.loader = loader;
+        }
+
+        @Override
+        protected void afterHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Object passed = findPassed(loader);
+            if (passed == null) {
+                return;
+            }
+            Object self = param.thisObject;
+            for (java.lang.reflect.Field f : self.getClass()
+                    .getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object flow = f.get(self);
+                    if (flow == null) {
+                        continue;
+                    }
+                    for (java.lang.reflect.Field vf : flow
+                            .getClass().getDeclaredFields()) {
+                        vf.setAccessible(true);
+                        Object v = vf.get(flow);
+                        if (v instanceof Enum
+                                && v.getClass() == passed
+                                        .getClass()) {
+                            vf.set(flow, passed);
+                            log("secure state set "
+                                    + f.getName() + "."
+                                    + vf.getName());
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     private static class ServiceLogger extends XC_MethodHook {
         @Override
         protected void afterHookedMethod(MethodHookParam param) {
@@ -790,6 +832,22 @@ public class MainHook implements IXposedHookLoadPackage {
                                             lp.classLoader));
                         } catch (Throwable ignored) {
                         }
+                    }
+                }
+                if (name.contains("secureui")) {
+                    try {
+                        for (java.lang.reflect.Constructor<?> ctor
+                                : candidate
+                                        .getDeclaredConstructors()) {
+                            XposedBridge.hookMethod(ctor,
+                                    new SecureStateSetter(
+                                            lp.classLoader));
+                        }
+                        log("secure state setter installed "
+                                + name);
+                    } catch (Throwable t) {
+                        log("secure state setter failed "
+                                + name + ": " + t);
                     }
                 }
                 // App-side wrappers around the lock check:
