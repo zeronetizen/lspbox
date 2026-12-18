@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.6.8";
+    private static final String MODULE_VERSION = "0.6.9";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -228,7 +228,33 @@ public class MainHook implements IXposedHookLoadPackage {
             XposedBridge.hookMethod(getInt, new SecureLogger());
         } catch (Throwable ignored) {
         }
+        try {
+            Method getService = Context.class.getMethod(
+                    "getSystemService", Class.class);
+            XposedBridge.hookMethod(getService,
+                    new ServiceLogger());
+        } catch (Throwable t) {
+            log("service logger failed: " + t);
+        }
         log("availability answers installed");
+    }
+
+    private static class ServiceLogger extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                String name = ((Class<?>) param.args[0]).getName();
+                if (name.contains("Keyguard")
+                        || name.contains("Biometric")
+                        || name.contains("Credential")) {
+                    log("getSystemService " + name + " -> "
+                            + (param.getResult() == null ? "null"
+                                    : param.getResult().getClass()
+                                            .getName()));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static class SecureLogger extends XC_MethodHook {
