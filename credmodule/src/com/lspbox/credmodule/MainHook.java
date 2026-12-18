@@ -212,6 +212,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
             log("scan class names=" + classNames.size());
+            final int[] nearCount = new int[1];
             for (String name : classNames) {
                 if (name.startsWith("android.")
                         || name.startsWith("java.")
@@ -276,6 +277,37 @@ public class MainHook implements IXposedHookLoadPackage {
                                 new EntryHandler(lp.classLoader));
                         installed++;
                         continue;
+                    }
+                    if (java.lang.reflect.Modifier.isStatic(
+                            m.getModifiers())
+                            && m.getParameterTypes().length >= 3
+                            && m.getParameterTypes().length <= 5
+                            && m.getReturnType() == Object.class) {
+                        boolean hasContext = false;
+                        boolean hasContinuation = false;
+                        for (Class<?> param
+                                : m.getParameterTypes()) {
+                            if (Context.class.isAssignableFrom(param)) {
+                                hasContext = true;
+                            }
+                            if (findMethod(param, "resumeWith", 1)
+                                    != null) {
+                                hasContinuation = true;
+                            }
+                        }
+                        if (hasContext && hasContinuation
+                                && nearCount[0]++ < 80) {
+                            StringBuilder shape = new StringBuilder();
+                            for (Class<?> param
+                                    : m.getParameterTypes()) {
+                                if (shape.length() > 0) {
+                                    shape.append(',');
+                                }
+                                shape.append(param.getSimpleName());
+                            }
+                            log("near entry " + name + "."
+                                    + m.getName() + "(" + shape + ")");
+                        }
                     }
                     String mn = m.getName();
                     if (!mn.equals("onCreateCredential")
