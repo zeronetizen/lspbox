@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         try {
             KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
             ks.load(null);
-            String alias = "lspbox.test.key2";
+            String alias = "lspbox.test.key3";
             if (!ks.containsAlias(alias)) {
                 KeyPairGenerator gen = KeyPairGenerator
                         .getInstance(
