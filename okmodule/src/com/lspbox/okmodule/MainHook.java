@@ -322,8 +322,12 @@ public class MainHook implements IXposedHookLoadPackage {
                     java.util.Set<Object> seen =
                             java.util.Collections.newSetFromMap(
                                     new java.util.IdentityHashMap<>());
-                    String found = scanJsonBytes(response, 0, seen);
-                    log("resp body scan: " + found);
+                    java.util.List<String> found =
+                            new java.util.ArrayList<>();
+                    scanJsonBytes(response, 0, seen, found);
+                    for (String f : found) {
+                        log("resp body scan: " + f);
+                    }
                     return;
                 }
                 peek.setAccessible(true);
@@ -346,10 +350,12 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         }
 
-        private String scanJsonBytes(Object obj, int depth,
-                                     java.util.Set<Object> seen) {
-            if (obj == null || depth > 5 || !seen.add(obj)) {
-                return null;
+        private void scanJsonBytes(Object obj, int depth,
+                java.util.Set<Object> seen,
+                java.util.List<String> out) {
+            if (obj == null || depth > 6 || !seen.add(obj)
+                    || out.size() >= 8) {
+                return;
             }
             if (obj instanceof byte[]) {
                 String text = new String((byte[]) obj,
@@ -357,14 +363,16 @@ public class MainHook implements IXposedHookLoadPackage {
                 int i = text.indexOf('{');
                 if (i >= 0 && text.indexOf('}') > i) {
                     int end = Math.min(text.length(), i + 300);
-                    return text.substring(i, end)
+                    String cand = text.substring(i, end)
                             .replaceAll("[^\\x20-\\x7E]", ".");
+                    if (!out.contains(cand)) out.add(cand);
                 }
-                return null;
+                return;
             }
             Class<?> c = obj.getClass();
-            if (c.isPrimitive() || c.getName().startsWith("java.lang")) {
-                return null;
+            if (c.isPrimitive()
+                    || c.getName().startsWith("java.lang")) {
+                return;
             }
             for (Field f : allFields(c)) {
                 if (Modifier.isStatic(f.getModifiers())) continue;
@@ -375,13 +383,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     if (v instanceof byte[]
                             || !v.getClass().getName()
                                     .startsWith("java.lang")) {
-                        String r = scanJsonBytes(v, depth + 1, seen);
-                        if (r != null) return r;
+                        scanJsonBytes(v, depth + 1, seen, out);
                     }
                 } catch (Throwable ignored) {
                 }
             }
-            return null;
         }
 
         private Object maybeRewrite(Object request) {
