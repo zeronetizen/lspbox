@@ -30,6 +30,25 @@ public final class VaultKeyStore {
     private static final java.io.File STORE =
             new java.io.File("/sdcard/lspbox/vault-entries.json");
     private static boolean loaded;
+    static volatile String namespace = "";
+
+    // Aliases are scoped to the calling app so two apps using the
+    // same alias name cannot overwrite each other in the shared
+    // store. Legacy unscoped entries remain readable as fallback.
+    static String scoped(String alias) {
+        return namespace == null || namespace.isEmpty()
+                ? alias : namespace + "|" + alias;
+    }
+
+    static KeyPair lookupPair(String alias) {
+        KeyPair pair = ENTRIES.get(scoped(alias));
+        return pair != null ? pair : ENTRIES.get(alias);
+    }
+
+    static javax.crypto.SecretKey lookupSecret(String alias) {
+        javax.crypto.SecretKey secret = SECRETS.get(scoped(alias));
+        return secret != null ? secret : SECRETS.get(alias);
+    }
 
     static synchronized void ensureLoaded() {
         if (loaded) {
@@ -178,11 +197,11 @@ public final class VaultKeyStore {
         @Override
         public Key engineGetKey(String alias, char[] password) {
             ensureLoaded();
-            KeyPair pair = ENTRIES.get(alias);
+            KeyPair pair = lookupPair(alias);
             if (pair != null) {
                 return pair.getPrivate();
             }
-            javax.crypto.SecretKey secret = SECRETS.get(alias);
+            javax.crypto.SecretKey secret = lookupSecret(alias);
             if (secret != null) {
                 return secret;
             }
@@ -198,7 +217,7 @@ public final class VaultKeyStore {
         public Certificate[] engineGetCertificateChain(
                 String alias) {
             ensureLoaded();
-            KeyPair pair = ENTRIES.get(alias);
+            KeyPair pair = lookupPair(alias);
             if (pair != null && pair.getPublic() != null
                     && pair.getPrivate() != null) {
                 try {
@@ -237,10 +256,21 @@ public final class VaultKeyStore {
         @Override
         public void engineSetKeyEntry(String alias, Key key,
                 char[] password, Certificate[] chain) {
-            PublicKey pub = null;
+            ensureLoaded();
             if (key instanceof PrivateKey) {
-                ENTRIES.put(alias,
+                KeyPair existing = lookupPair(alias);
+                PublicKey pub = existing == null ? null
+                        : existing.getPublic();
+                if (chain != null && chain.length > 0) {
+                    pub = chain[0].getPublicKey();
+                }
+                ENTRIES.put(scoped(alias),
                         new KeyPair(pub, (PrivateKey) key));
+                persist();
+            } else if (key instanceof javax.crypto.SecretKey) {
+                SECRETS.put(scoped(alias),
+                        (javax.crypto.SecretKey) key);
+                persist();
             }
             MainHook.log("vault setKeyEntry " + alias);
         }
@@ -259,8 +289,11 @@ public final class VaultKeyStore {
         @Override
         public void engineDeleteEntry(String alias) {
             ensureLoaded();
-            if (ENTRIES.remove(alias) != null
-                    || SECRETS.remove(alias) != null) {
+            boolean removed = ENTRIES.remove(scoped(alias)) != null
+                    | ENTRIES.remove(alias) != null
+                    | SECRETS.remove(scoped(alias)) != null
+                    | SECRETS.remove(alias) != null;
+            if (removed) {
                 persist();
                 MainHook.log("vault deleteEntry " + alias);
                 return;
@@ -275,15 +308,31 @@ public final class VaultKeyStore {
 
         @Override
         public Enumeration<String> engineAliases() {
-            return java.util.Collections.enumeration(
-                    ENTRIES.keySet());
+            ensureLoaded();
+            java.util.Set<String> out =
+                    new java.util.LinkedHashSet<>();
+            String prefix = namespace == null
+                    || namespace.isEmpty() ? "" : namespace + "|";
+            for (String key : ENTRIES.keySet()) {
+                if (prefix.isEmpty()) out.add(key);
+                else if (key.startsWith(prefix)) {
+                    out.add(key.substring(prefix.length()));
+                } else if (!key.contains("|")) out.add(key);
+            }
+            for (String key : SECRETS.keySet()) {
+                if (prefix.isEmpty()) out.add(key);
+                else if (key.startsWith(prefix)) {
+                    out.add(key.substring(prefix.length()));
+                } else if (!key.contains("|")) out.add(key);
+            }
+            return java.util.Collections.enumeration(out);
         }
 
         @Override
         public boolean engineContainsAlias(String alias) {
             ensureLoaded();
-            if (ENTRIES.containsKey(alias)
-                    || SECRETS.containsKey(alias)) {
+            if (lookupPair(alias) != null
+                    || lookupSecret(alias) != null) {
                 return true;
             }
             try {
@@ -296,13 +345,21 @@ public final class VaultKeyStore {
 
         @Override
         public int engineSize() {
-            return ENTRIES.size();
+            ensureLoaded();
+            int n = 0;
+            java.util.Enumeration<String> aliases = engineAliases();
+            while (aliases.hasMoreElements()) {
+                aliases.nextElement();
+                n++;
+            }
+            return n;
         }
 
         @Override
         public boolean engineIsKeyEntry(String alias) {
-            return ENTRIES.containsKey(alias)
-                    || SECRETS.containsKey(alias);
+            ensureLoaded();
+            return lookupPair(alias) != null
+                    || lookupSecret(alias) != null;
         }
 
         @Override
@@ -412,14 +469,14 @@ public final class VaultKeyStore {
                 if ("EC".equals(algorithm)) {
                     gen.initialize(
                             new java.security.spec.ECGenParameterSpec(
-                                    "secp256r1"));
+                                    ecCurveName(spec)));
                 } else {
-                    gen.initialize(2048);
+                    gen.initialize(rsaKeySize(spec));
                 }
                 KeyPair pair = gen.generateKeyPair();
                 if (alias != null) {
                     ensureLoaded();
-                    ENTRIES.put(alias, pair);
+                    ENTRIES.put(scoped(alias), pair);
                     persist();
                 }
                 MainHook.log("vault generated alias=" + alias);
@@ -435,6 +492,7 @@ public final class VaultKeyStore {
             extends javax.crypto.KeyGeneratorSpi {
         private String alias;
         private String algorithm = "AES";
+        private AlgorithmParameterSpec spec;
 
         @Override
         protected void engineInit(SecureRandom random) {
@@ -444,6 +502,7 @@ public final class VaultKeyStore {
         protected void engineInit(
                 AlgorithmParameterSpec params,
                 SecureRandom random) {
+            spec = params;
             try {
                 Object spec = params;
                 try {
@@ -471,7 +530,16 @@ public final class VaultKeyStore {
 
         @Override
         protected javax.crypto.SecretKey engineGenerateKey() {
-            int bytes = "AES".equals(algorithm) ? 32 : 32;
+            int bytes = 32;
+            try {
+                Object size = spec == null ? null : spec.getClass()
+                        .getMethod("getKeySize").invoke(spec);
+                if (size instanceof Integer
+                        && (Integer) size > 0) {
+                    bytes = ((Integer) size + 7) / 8;
+                }
+            } catch (Throwable ignored) {
+            }
             byte[] raw = new byte[bytes];
             new SecureRandom().nextBytes(raw);
             javax.crypto.SecretKey key =
@@ -486,6 +554,41 @@ public final class VaultKeyStore {
                     + alias);
             return key;
         }
+    }
+
+
+    static String ecCurveName(AlgorithmParameterSpec spec) {
+        try {
+            Object inner = spec.getClass()
+                    .getMethod("getAlgorithmParameterSpec")
+                    .invoke(spec);
+            if (inner instanceof
+                    java.security.spec.ECGenParameterSpec) {
+                return ((java.security.spec.ECGenParameterSpec) inner)
+                        .getName();
+            }
+            Object size = spec.getClass().getMethod("getKeySize")
+                    .invoke(spec);
+            if (size instanceof Integer) {
+                int bits = (Integer) size;
+                if (bits >= 521) return "secp521r1";
+                if (bits >= 384) return "secp384r1";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "secp256r1";
+    }
+
+    static int rsaKeySize(AlgorithmParameterSpec spec) {
+        try {
+            Object size = spec.getClass().getMethod("getKeySize")
+                    .invoke(spec);
+            if (size instanceof Integer && (Integer) size >= 512) {
+                return (Integer) size;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 2048;
     }
 
     // Minimal self-signed X.509 certificate (DER) so the

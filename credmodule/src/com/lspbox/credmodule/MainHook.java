@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.11.17";
+    private static final String MODULE_VERSION = "0.12.0";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -186,6 +186,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + " model=" + android.os.Build.MODEL
                 + " brand=" + android.os.Build.BRAND
                 + " device=" + android.os.Build.DEVICE);
+        VaultKeyStore.namespace = lp.packageName;
         ClassLoader cl = lp.classLoader;
         debugFiles();
         installAvailabilityAnswers();
@@ -207,6 +208,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 } else if (name.equals("getCredentialAsync")) {
                     XposedBridge.hookMethod(m, new GetHandler(cl));
                     installed++;
+                } else if (name.equals("clearCredentialStateAsync")) {
+                    XposedBridge.hookMethod(m, new ClearHandler());
+                    installed++;
                 }
             }
         } catch (Throwable t) {
@@ -224,6 +228,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 } else if (name.equals("getCredential")) {
                     XposedBridge.hookMethod(m,
                             new PlatformGetHandler(cl));
+                    installed++;
+                } else if (name.equals("clearCredentialState")) {
+                    XposedBridge.hookMethod(m, new ClearHandler());
                     installed++;
                 }
             }
@@ -1534,39 +1541,42 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static Throwable makeError(ClassLoader cl, boolean create,
                                     String message, boolean platform) {
+        boolean cancelled = message != null
+                && message.contains("cancelled");
+        boolean noCredential = message != null
+                && message.contains("no matching credential");
+        boolean already = message != null
+                && message.contains("already registered");
+        String[] names;
         if (platform) {
-            String[] pnames = create
+            names = create
                     ? new String[]{"android.credentials"
-                            + ".CreateCredentialCancellationException",
-                            "android.credentials"
-                                    + ".CreateCredentialUnknownException"}
+                            + (cancelled
+                                    ? ".CreateCredentialCancellationException"
+                                    : already
+                                    ? ".CreateCredentialInterruptedException"
+                                    : ".CreateCredentialUnknownException")}
                     : new String[]{"android.credentials"
-                            + ".GetCredentialCancellationException",
-                            "android.credentials"
-                                    + ".GetCredentialUnknownException"};
-            for (String name : pnames) {
-                try {
-                    Class<?> c = Class.forName(name, false, cl);
-                    try {
-                        return (Throwable) c.getConstructor(String.class)
-                                .newInstance(message);
-                    } catch (Throwable ignored) {
-                        return (Throwable) c.getConstructor()
-                                .newInstance();
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
+                            + (cancelled
+                                    ? ".GetCredentialCancellationException"
+                                    : noCredential
+                                    ? ".NoCredentialException"
+                                    : ".GetCredentialUnknownException")};
+        } else {
+            names = create
+                    ? new String[]{"androidx.credentials.exceptions"
+                            + (cancelled
+                                    ? ".CreateCredentialCancellationException"
+                                    : already
+                                    ? ".CreateCredentialInterruptedException"
+                                    : ".CreateCredentialUnknownException")}
+                    : new String[]{"androidx.credentials.exceptions"
+                            + (cancelled
+                                    ? ".GetCredentialCancellationException"
+                                    : noCredential
+                                    ? ".NoCredentialException"
+                                    : ".GetCredentialUnknownException")};
         }
-        String[] names = create
-                ? new String[]{"androidx.credentials.exceptions"
-                        + ".CreateCredentialCancellationException",
-                        "androidx.credentials.exceptions"
-                                + ".CreateCredentialUnknownException"}
-                : new String[]{"androidx.credentials.exceptions"
-                        + ".GetCredentialCancellationException",
-                        "androidx.credentials.exceptions"
-                                + ".GetCredentialUnknownException"};
         for (String name : names) {
             try {
                 Class<?> c = Class.forName(name, false, cl);
@@ -1580,6 +1590,40 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         }
         return new RuntimeException(message);
+    }
+
+    private static class ClearHandler extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Object executor = null;
+            Object callback = null;
+            for (Object arg : param.args) {
+                if (arg instanceof Executor) executor = arg;
+                else if (arg != null && findMethod(arg.getClass(),
+                        "onResult", 1) != null) callback = arg;
+            }
+            if (callback == null) return;
+            log("clear credential state answered");
+            param.setResult(null);
+            deliver(callback, executor, null, null);
+        }
+    }
+
+    private static String describeJson(String json) {
+        try {
+            JSONObject options = new JSONObject(json);
+            JSONObject rp = options.optJSONObject("rp");
+            String rpId = rp == null
+                    ? options.optString("rpId", "")
+                    : rp.optString("id", "");
+            JSONObject user = options.optJSONObject("user");
+            String name = user == null ? ""
+                    : user.optString("name", "");
+            return rpId + (name.isEmpty() ? "" : "\n" + name);
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     private abstract static class BaseHandler extends XC_MethodHook {
@@ -1653,7 +1697,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 new AlertDialog.Builder(ctx)
                         .setTitle(create ? "添加凭证" : "验证凭证")
                         .setMessage("LSPBox 凭证模块将在本机完成"
-                                + (create ? "添加" : "验证") + "。")
+                                + (create ? "添加" : "验证") + "。\n"
+                                + describeJson(json))
                         .setPositiveButton("完成", (d, w) ->
                                 complete(ctx, json, executor, callback))
                         .setNegativeButton("取消", (d, w) ->
@@ -1677,6 +1722,13 @@ public class MainHook implements IXposedHookLoadPackage {
                                     origin(ctx))
                             : WebAuthnCore.assertEntry(ctx, options,
                                     origin(ctx));
+                    if (responseJson == null) {
+                        deliver(callback, executor, null,
+                                makeError(cl, create,
+                                        "no matching credential",
+                                        platform));
+                        return;
+                    }
                     Object response = null;
                     try {
                     if (platform) {
@@ -1842,12 +1894,14 @@ public class MainHook implements IXposedHookLoadPackage {
                 new AlertDialog.Builder(ctx)
                         .setTitle(create ? "添加凭证" : "验证凭证")
                         .setMessage("LSPBox 凭证模块将在本机完成"
-                                + (create ? "添加" : "验证") + "。")
+                                + (create ? "添加" : "验证") + "。\n"
+                                + describeJson(json))
                         .setPositiveButton("完成", (d, w) ->
                                 complete(ctx, json, continuation, create))
                         .setNegativeButton("取消", (d, w) ->
                                 resume(continuation, null,
-                                        new RuntimeException("cancelled")))
+                                        makeError(cl, create,
+                                                "cancelled")))
                         .show();
             } catch (Throwable t) {
                 log("entry dialog failed: " + t);
@@ -1865,6 +1919,12 @@ public class MainHook implements IXposedHookLoadPackage {
                                     origin(ctx))
                             : WebAuthnCore.assertEntry(ctx, options,
                                     origin(ctx));
+                    if (responseJson == null) {
+                        resume(continuation, null,
+                                makeError(cl, create,
+                                        "no matching credential"));
+                        return;
+                    }
                     Object response = buildEntryResponse(
                             responseJson, create);
                     log("entry " + (create ? "create" : "get")
@@ -1874,7 +1934,9 @@ public class MainHook implements IXposedHookLoadPackage {
                     resume(continuation, response, null);
                 } catch (Throwable t) {
                     log("entry failed: " + t);
-                    resume(continuation, null, t);
+                    resume(continuation, null,
+                            makeError(cl, create,
+                                    String.valueOf(t.getMessage())));
                 }
             }).start();
         }

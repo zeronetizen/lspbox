@@ -70,6 +70,14 @@ public class MainActivity extends Activity {
         run.setText("Run checks");
         run.setOnClickListener(v -> runChecks());
         root.addView(run);
+        Button create = new Button(this);
+        create.setText("Create passkey");
+        create.setOnClickListener(v -> credentialFlow(true));
+        root.addView(create);
+        Button get = new Button(this);
+        get.setText("Get passkey");
+        get.setOnClickListener(v -> credentialFlow(false));
+        root.addView(get);
 
         out = new TextView(this);
         out.setTextSize(15);
@@ -78,6 +86,15 @@ public class MainActivity extends Activity {
         root.addView(scroll);
         setContentView(root);
         runChecks();
+        String action = getIntent() == null ? null
+                : getIntent().getStringExtra("action");
+        if ("create".equals(action)) credentialFlow(true);
+        else if ("get".equals(action)) credentialFlow(false);
+        else if ("both".equals(action)) {
+            credentialFlow(true);
+            new android.os.Handler(getMainLooper())
+                    .postDelayed(() -> credentialFlow(false), 4000);
+        }
     }
 
     private void runChecks() {
@@ -96,6 +113,7 @@ public class MainActivity extends Activity {
         BiometricManager bm = (BiometricManager)
                 getSystemService(Context.BIOMETRIC_SERVICE);
         if (bm != null) {
+          try {
             say("canAuthenticate=" + bm.canAuthenticate());
             say("canAuthenticate(strong)="
                     + bm.canAuthenticate(
@@ -107,6 +125,9 @@ public class MainActivity extends Activity {
                                     .BIOMETRIC_WEAK
                             | BiometricManager.Authenticators
                                     .DEVICE_CREDENTIAL));
+          } catch (Throwable t) {
+            say("canAuthenticate failed: " + t);
+          }
         }
 
         say("strongbox feature=" + getPackageManager()
@@ -153,5 +174,178 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             say("keystore failed: " + t);
         }
+    }
+
+    // Platform Credential Manager flow (API 34+), reached by
+    // reflection so the same APK still loads on older hosts and
+    // inside containers that report a newer SDK.
+    private void credentialFlow(boolean create) {
+        say((create ? "create" : "get") + " flow start sdk="
+                + android.os.Build.VERSION.SDK_INT);
+        if (android.os.Build.VERSION.SDK_INT < 34) {
+            say("credential manager unavailable below sdk 34");
+            return;
+        }
+        try {
+            String challenge = b64(randomBytes(32));
+            String json;
+            if (create) {
+                json = "{\"challenge\":\"" + challenge + "\","
+                        + "\"rp\":{\"id\":\"lspbox.test\","
+                        + "\"name\":\"LSPBox Test\"},"
+                        + "\"user\":{\"id\":\"" + b64("lspbox-user"
+                                .getBytes("UTF-8")) + "\","
+                        + "\"name\":\"tester\","
+                        + "\"displayName\":\"Tester\"},"
+                        + "\"pubKeyCredParams\":[{\"type\":"
+                        + "\"public-key\",\"alg\":-7}],"
+                        + "\"authenticatorSelection\":{"
+                        + "\"authenticatorAttachment\":\"platform\","
+                        + "\"residentKey\":\"required\","
+                        + "\"userVerification\":\"preferred\"},"
+                        + "\"attestation\":\"none\","
+                        + "\"extensions\":{\"credProps\":true}}";
+            } else {
+                json = "{\"challenge\":\"" + challenge + "\","
+                        + "\"rpId\":\"lspbox.test\","
+                        + "\"allowCredentials\":[],"
+                        + "\"userVerification\":\"preferred\"}";
+            }
+            Object manager = getSystemService("credential");
+            if (manager == null) {
+                say("credential service null");
+                return;
+            }
+            java.util.concurrent.Executor executor =
+                    java.util.concurrent.Executors
+                            .newSingleThreadExecutor();
+            Object callback = java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(),
+                    new Class<?>[]{android.os.OutcomeReceiver.class},
+                    (proxy, method, args) -> {
+                        runOnUiThread(() -> {
+                            if ("onResult".equals(method.getName())) {
+                                say((create ? "create" : "get")
+                                        + " result: "
+                                        + describe(args[0]));
+                            } else if ("onError".equals(
+                                    method.getName())) {
+                                say((create ? "create" : "get")
+                                        + " error: " + args[0]);
+                            }
+                        });
+                        return null;
+                    });
+            if (create) {
+                Class<?> reqClass = Class.forName(
+                        "android.credentials"
+                                + ".CreatePublicKeyCredentialRequest");
+                Object request = reqClass
+                        .getConstructor(String.class)
+                        .newInstance(json);
+                manager.getClass().getMethod("createCredential",
+                        Context.class,
+                        Class.forName("android.credentials"
+                                + ".CreateCredentialRequest"),
+                        android.os.CancellationSignal.class,
+                        java.util.concurrent.Executor.class,
+                        android.os.OutcomeReceiver.class)
+                        .invoke(manager, this, request, null,
+                                executor, callback);
+            } else {
+                Class<?> optClass = Class.forName(
+                        "android.credentials"
+                                + ".GetPublicKeyCredentialOption");
+                Object option = optClass
+                        .getConstructor(String.class)
+                        .newInstance(json);
+                Class<?> builderClass = Class.forName(
+                        "android.credentials.GetCredentialRequest"
+                                + "$Builder");
+                Object builder = builderClass
+                        .getConstructor().newInstance();
+                builderClass.getMethod("addCredentialOption",
+                        Class.forName("android.credentials"
+                                + ".CredentialOption"))
+                        .invoke(builder, option);
+                Object request = builderClass.getMethod("build")
+                        .invoke(builder);
+                manager.getClass().getMethod("getCredential",
+                        Context.class,
+                        Class.forName("android.credentials"
+                                + ".GetCredentialRequest"),
+                        android.os.CancellationSignal.class,
+                        java.util.concurrent.Executor.class,
+                        android.os.OutcomeReceiver.class)
+                        .invoke(manager, this, request, null,
+                                executor, callback);
+            }
+            say((create ? "create" : "get") + " flow dispatched");
+        } catch (Throwable t) {
+            Throwable cause = t instanceof
+                    java.lang.reflect.InvocationTargetException
+                    && ((java.lang.reflect.InvocationTargetException) t)
+                            .getCause() != null
+                    ? ((java.lang.reflect.InvocationTargetException) t)
+                            .getCause() : t;
+            say((create ? "create" : "get") + " flow failed: "
+                    + cause);
+        }
+    }
+
+    private String describe(Object response) {
+        try {
+            if (response == null) return "null";
+            StringBuilder sb = new StringBuilder(
+                    response.getClass().getSimpleName());
+            try {
+                Object credential = response.getClass()
+                        .getMethod("getCredential").invoke(response);
+                sb.append(" credential=")
+                        .append(credential.getClass().getSimpleName());
+                Object data = credential.getClass()
+                        .getMethod("getData").invoke(credential);
+                sb.append(" ").append(bundleSummary(
+                        (android.os.Bundle) data));
+            } catch (Throwable ignored) {
+            }
+            try {
+                Object data = response.getClass()
+                        .getMethod("getData").invoke(response);
+                sb.append(" ").append(bundleSummary(
+                        (android.os.Bundle) data));
+            } catch (Throwable ignored) {
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return String.valueOf(response);
+        }
+    }
+
+    private String bundleSummary(android.os.Bundle bundle) {
+        if (bundle == null) return "bundle=null";
+        StringBuilder sb = new StringBuilder("bundle[");
+        for (String key : bundle.keySet()) {
+            Object value = bundle.get(key);
+            sb.append(key).append("=")
+                    .append(value instanceof String
+                            ? ((String) value).length() + "chars"
+                            : String.valueOf(value))
+                    .append(" ");
+        }
+        return sb.append("]").toString();
+    }
+
+    private static byte[] randomBytes(int n) {
+        byte[] out = new byte[n];
+        new java.security.SecureRandom().nextBytes(out);
+        return out;
+    }
+
+    private static String b64(byte[] data) {
+        return android.util.Base64.encodeToString(data,
+                android.util.Base64.URL_SAFE
+                        | android.util.Base64.NO_PADDING
+                        | android.util.Base64.NO_WRAP);
     }
 }

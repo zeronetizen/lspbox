@@ -14,6 +14,9 @@ import android.service.credentials.GetCredentialRequest;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
 
 import org.json.JSONObject;
 
@@ -47,9 +50,12 @@ public class ProviderActivity extends Activity {
         title.setText("LSPBox Provider");
         title.setTextSize(20);
         layout.addView(title);
+        TextView detail = new TextView(this);
+        detail.setText(describeRequest());
+        layout.addView(detail);
         Button confirm = new Button(this);
         confirm.setText("Continue");
-        confirm.setOnClickListener(v -> complete());
+        confirm.setOnClickListener(v -> confirmThenComplete());
         layout.addView(confirm);
         Button cancel = new Button(this);
         cancel.setText("Cancel");
@@ -88,14 +94,29 @@ public class ProviderActivity extends Activity {
             }
             if (getReq != null
                     && !getReq.getCredentialOptions().isEmpty()) {
-                Bundle retrieval = getReq.getCredentialOptions().get(0)
-                        .getCredentialRetrievalData();
-                String json = retrieval.getString(KEY_REQUEST_JSON);
+                String json = null;
+                for (android.service.credentials.GetCredentialOption
+                        option : getReq.getCredentialOptions()) {
+                    Bundle retrieval =
+                            option.getCredentialRetrievalData();
+                    if (retrieval != null) {
+                        json = retrieval.getString(KEY_REQUEST_JSON);
+                    }
+                    if (json != null) break;
+                }
+                if (json == null) {
+                    ProviderService.log("PROVIDER get json missing");
+                    setResult(RESULT_CANCELED);
+                    finish();
+                    return;
+                }
                 String origin = originOf(getReq.getCallingAppInfo()
                         .getPackageName(), getReq.getCallingAppInfo()
                         .getOrigin());
                 String result = WebAuthnCore.assertEntry(this,
-                        new JSONObject(json), origin);
+                        new JSONObject(json), origin,
+                        intent.getStringExtra(
+                                ProviderService.EXTRA_CRED_ID));
                 if (result == null) {
                     ProviderService.log("PROVIDER get no matching entry");
                     setResult(RESULT_CANCELED);
@@ -122,6 +143,95 @@ public class ProviderActivity extends Activity {
             setResult(RESULT_CANCELED);
             finish();
         }
+    }
+
+
+    private String describeRequest() {
+        try {
+            Intent intent = getIntent();
+            CreateCredentialRequest createReq =
+                    intent.getParcelableExtra(
+                    CredentialProviderService
+                            .EXTRA_CREATE_CREDENTIAL_REQUEST);
+            if (createReq != null) {
+                JSONObject json = new JSONObject(
+                        createReq.getData().getString(KEY_REQUEST_JSON));
+                JSONObject rp = json.optJSONObject("rp");
+                JSONObject user = json.optJSONObject("user");
+                return "Create passkey for "
+                        + (rp == null ? "" : rp.optString("id"))
+                        + (user == null ? "" : "\n"
+                                + user.optString("name"));
+            }
+            GetCredentialRequest getReq = intent.getParcelableExtra(
+                    CredentialProviderService
+                            .EXTRA_GET_CREDENTIAL_REQUEST);
+            if (getReq != null) {
+                for (android.service.credentials.GetCredentialOption
+                        option : getReq.getCredentialOptions()) {
+                    Bundle data = option.getCredentialRetrievalData();
+                    String text = data == null ? null
+                            : data.getString(KEY_REQUEST_JSON);
+                    if (text != null) {
+                        return "Use passkey for "
+                                + new JSONObject(text)
+                                        .optString("rpId");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private void confirmThenComplete() {
+        try {
+            BiometricManager bm = getSystemService(
+                    BiometricManager.class);
+            int can = bm == null ? -1 : bm.canAuthenticate(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG
+                            | BiometricManager.Authenticators
+                                    .DEVICE_CREDENTIAL);
+            android.app.KeyguardManager kg = getSystemService(
+                    android.app.KeyguardManager.class);
+            if (can == BiometricManager.BIOMETRIC_SUCCESS
+                    && kg != null && kg.isDeviceSecure()) {
+                BiometricPrompt prompt = new BiometricPrompt
+                        .Builder(this)
+                        .setTitle("LSPBox Provider")
+                        .setSubtitle(describeRequest())
+                        .setAllowedAuthenticators(
+                                BiometricManager.Authenticators
+                                        .BIOMETRIC_STRONG
+                                        | BiometricManager.Authenticators
+                                                .DEVICE_CREDENTIAL)
+                        .build();
+                prompt.authenticate(new CancellationSignal(),
+                        getMainExecutor(),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(
+                                    BiometricPrompt.AuthenticationResult
+                                            result) {
+                                complete();
+                            }
+
+                            @Override
+                            public void onAuthenticationError(
+                                    int errorCode, CharSequence err) {
+                                ProviderService.log(
+                                        "PROVIDER confirm error "
+                                                + errorCode);
+                                setResult(RESULT_CANCELED);
+                                finish();
+                            }
+                        });
+                return;
+            }
+        } catch (Throwable t) {
+            ProviderService.log("PROVIDER confirm fallback: " + t);
+        }
+        complete();
     }
 
     private String originOf(String packageName, String origin) {
