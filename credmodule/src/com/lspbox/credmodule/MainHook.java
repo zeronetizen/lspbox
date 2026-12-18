@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.9.8";
+    private static final String MODULE_VERSION = "0.9.9";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -126,6 +126,7 @@ public class MainHook implements IXposedHookLoadPackage {
         installAvailabilityAnswers();
         installVaultKeyStore();
         installFeatureAnswers();
+        installPromptAnswers();
         selfCheckAvailability();
         int installed = 0;
         try {
@@ -411,6 +412,85 @@ public class MainHook implements IXposedHookLoadPackage {
                     log(sb.toString());
                 }
             }
+        }
+    }
+
+    private static void installPromptAnswers() {
+        try {
+            Class<?> prompt = Class.forName(
+                    "android.hardware.biometrics.BiometricPrompt");
+            int n = 0;
+            for (Method m : prompt.getDeclaredMethods()) {
+                if ("authenticate".equals(m.getName())) {
+                    XposedBridge.hookMethod(m,
+                            new PromptAnswer());
+                    n++;
+                }
+            }
+            log("prompt answers installed=" + n);
+        } catch (Throwable t) {
+            log("prompt answers failed: " + t);
+        }
+    }
+
+    private static class PromptAnswer extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param)
+                throws Throwable {
+            Object callback = null;
+            Object crypto = null;
+            for (Object arg : param.args) {
+                if (arg == null) {
+                    continue;
+                }
+                String name = arg.getClass().getName();
+                if (name.contains("AuthenticationCallback")) {
+                    callback = arg;
+                }
+                if (name.contains("CryptoObject")) {
+                    crypto = arg;
+                }
+            }
+            log("prompt authenticate callback="
+                    + (callback != null));
+            if (callback == null) {
+                return;
+            }
+            param.setResult(null);
+            final Object cb = callback;
+            final Object co = crypto;
+            new Thread(() -> {
+                try {
+                    Class<?> resultClass = Class.forName(
+                            "android.hardware.biometrics"
+                                    + ".BiometricPrompt"
+                                    + "$AuthenticationResult");
+                    java.lang.reflect.Constructor<?> ctor =
+                            resultClass.getDeclaredConstructors()[0];
+                    ctor.setAccessible(true);
+                    Class<?>[] types =
+                            ctor.getParameterTypes();
+                    Object[] args = new Object[types.length];
+                    for (int i = 0; i < types.length; i++) {
+                        if (types[i].getName()
+                                .contains("CryptoObject")) {
+                            args[i] = co;
+                        } else if (types[i] == int.class) {
+                            args[i] = 0;
+                        } else if (types[i] == boolean.class) {
+                            args[i] = false;
+                        }
+                    }
+                    Object result = ctor.newInstance(args);
+                    Method success = cb.getClass().getMethod(
+                            "onAuthenticationSucceeded",
+                            resultClass);
+                    success.invoke(cb, result);
+                    log("prompt succeeded delivered");
+                } catch (Throwable t) {
+                    log("prompt deliver failed: " + t);
+                }
+            }).start();
         }
     }
 
