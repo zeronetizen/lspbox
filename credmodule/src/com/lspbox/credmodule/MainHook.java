@@ -34,7 +34,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "LSPBoxCred";
-    private static final String MODULE_VERSION = "0.7.1";
+    private static final String MODULE_VERSION = "0.7.2";
     private static final java.util.List<Class<?>> shapeResponses =
             new java.util.ArrayList<>();
 
@@ -172,11 +172,14 @@ public class MainHook implements IXposedHookLoadPackage {
             Class<?> keyguard = Class.forName(
                     "android.app.KeyguardManager");
             for (String name : new String[]{"isDeviceSecure",
-                    "isKeyguardSecure"}) {
+                    "isKeyguardSecure", "isDeviceLocked",
+                    "isKeyguardLocked"}) {
                 try {
                     XposedBridge.hookMethod(
                             keyguard.getDeclaredMethod(name),
-                            new TrueAnswer());
+                            name.contains("Locked")
+                                    ? new FalseAnswer()
+                                    : new TrueAnswer());
                     log("availability answer installed: " + name);
                 } catch (Throwable t) {
                     log("availability answer failed: " + name
@@ -1232,6 +1235,14 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param) {
             log("availability true");
             param.setResult(Boolean.TRUE);
+        }
+    }
+
+    private static class FalseAnswer extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            log("availability false");
+            param.setResult(false);
         }
     }
 
