@@ -27,30 +27,15 @@ javac --release 17 -encoding UTF-8 -cp "$PLAT" -d build/fw-classes $(find framew
 
 python3 scripts/patch-manifest.py "$BASE_APK" build/gbox-patched.apk \
   com.gbox.android.utils.installer.ApkInstallerActivity
-# GBox ships arm-only native libs, so its process always runs as arm
-# (translated on x86 hosts). The metaloader picks liblspatch.so by
-# vmInstructionSet with no fallback, which on an x86 host selects the
-# x86_64 build and dlopen fails on architecture mismatch. Replace the
-# x86 payloads in the patcher jar with the arm builds so every path
-# loads an arm library; real arm devices are unaffected.
-python3 - "$LSPATCH_JAR" build/lspatch-arm.jar <<'PY'
-import sys, zipfile
-src, dst = sys.argv[1], sys.argv[2]
-swap = {
-    "assets/lspatch/so/x86_64/liblspatch.so":
-        "assets/lspatch/so/arm64-v8a/liblspatch.so",
-    "assets/lspatch/so/x86/liblspatch.so":
-        "assets/lspatch/so/armeabi-v7a/liblspatch.so",
-}
-zin = zipfile.ZipFile(src)
-arm = {name: zin.read(name) for name in swap.values()}
-with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
-    for item in zin.infolist():
-        data = arm[swap[item.filename]] if item.filename in swap \
-            else zin.read(item.filename)
-        zout.writestr(item, data)
-print("lspatch jar: x86 payloads replaced with arm builds")
-PY
+# GBox ships arm-only native libs, so the body package keeps only the
+# arm builds of liblspatch.so. The stock patcher adds one library per
+# entry in its ARCHES set and fails when a library is missing from
+# its jar, so make-arm-patcher.py drops the x86 entries from the jar
+# and shrinks ARCHES to the two arm entries. Verified 2026-12-19:
+# the resulting package has the normal layout, installs over the
+# previous body, and on an x86_64 host the metaloader stops at the
+# missing x86_64 library (expected; arm devices use arm64-v8a).
+python3 scripts/make-arm-patcher.py "$LSPATCH_JAR" build/lspatch-arm.jar
 rm -f build/body/*-lspatched.apk
 java -jar build/lspatch-arm.jar -f -m build/lspbox-framework.apk \
   -k "$KEYSTORE" "$KS_PASS" "$ALIAS" "$KEY_PASS" \
