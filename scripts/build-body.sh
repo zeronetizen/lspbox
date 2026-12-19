@@ -27,14 +27,16 @@ javac --release 17 -encoding UTF-8 -cp "$PLAT" -d build/fw-classes $(find framew
 
 python3 scripts/patch-manifest.py "$BASE_APK" build/gbox-patched.apk \
   com.gbox.android.utils.installer.ApkInstallerActivity
-# GBox ships arm-only native libs, so the body package keeps only the
-# arm builds of liblspatch.so. The stock patcher adds one library per
-# entry in its ARCHES set and fails when a library is missing from
-# its jar, so make-arm-patcher.py drops the x86 entries from the jar
-# and shrinks ARCHES to the two arm entries. Verified 2026-12-19:
+# GBox ships arm-only native libs, so the body package is arm-only:
+# only the arm builds of liblspatch.so, and no x86 entries in the
+# metaloader's instruction-set map. The stock patcher adds one
+# library per entry in its ARCHES set and fails when a library is
+# missing from its jar, so make-arm-patcher.py drops the x86
+# libraries, shrinks ARCHES to the two arm entries, and removes the
+# x86 / x86_64 entries from the metaloader map. Verified 2026-12-19:
 # the resulting package has the normal layout, installs over the
-# previous body, and on an x86_64 host the metaloader stops at the
-# missing x86_64 library (expected; arm devices use arm64-v8a).
+# previous body, and on an x86_64 host the metaloader lookup returns
+# nothing and stops there (expected; arm devices use arm64-v8a).
 python3 scripts/make-arm-patcher.py "$LSPATCH_JAR" build/lspatch-arm.jar
 rm -f build/body/*-lspatched.apk
 java -jar build/lspatch-arm.jar -f -m build/lspbox-framework.apk \

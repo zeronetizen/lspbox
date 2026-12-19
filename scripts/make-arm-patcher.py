@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Build an arm-only patcher jar from the stock patcher jar.
 
-Two changes, both verified by pattern before writing:
+The body package is arm-only: no x86 libraries, and no x86 entries
+in the metaloader's instruction-set map either. Three changes, all
+verified by pattern before writing:
 1. Drop the x86 / x86_64 native library entries.
 2. In ApkPatcher.<clinit>, shrink the ARCHES array from 4 to 2 and
    nop out the two aastore blocks that added the x86 entries, so the
    packer only adds the arm libraries instead of failing on the
    missing x86 ones.
+3. In metaloader.dex, nop out the two HashMap.put calls that added
+   the x86 / x86_64 entries to the instruction-set map, leaving only
+   arm and arm64. On an x86 host the lookup then returns nothing
+   instead of building a path to a library the package does not
+   carry; arm devices are unaffected.
 Usage: make-patcher.py <in.jar> <out.jar>
 """
-import struct, sys, zipfile
+import hashlib, struct, sys, zipfile, zlib
 
 DROP = {
     "assets/lspatch/so/x86/",
@@ -18,6 +25,10 @@ DROP = {
     "assets/lspatch/so/x86_64/liblspatch.so",
 }
 CLASS = "org/lsposed/patch/ApkPatcher.class"
+DEX = "assets/lspatch/metaloader.dex"
+# invoke-virtual HashMap.put(v2, v1, v1) then put(v2, v0, v0), where
+# v1 holds "x86" and v0 holds "x86_64" in LSPAppComponentFactoryStub.a()
+X86_PUTS = bytes.fromhex("6e304d0012016e304d000200")
 
 
 def patch_class(data: bytes) -> bytes:
@@ -91,6 +102,19 @@ def patch_class(data: bytes) -> bytes:
     return bytes(out)
 
 
+def patch_dex(data: bytes) -> bytes:
+    assert data[:4] == b"dex\n", "not a dex file"
+    idx = [i for i in range(len(data) - len(X86_PUTS) + 1)
+           if data[i:i + len(X86_PUTS)] == X86_PUTS]
+    assert len(idx) == 1, f"x86 put pattern found {len(idx)} times"
+    out = bytearray(data)
+    out[idx[0]:idx[0] + len(X86_PUTS)] = b"\x00" * len(X86_PUTS)  # nop
+    # Refresh the dex header signature and checksum.
+    out[12:32] = hashlib.sha1(bytes(out[32:])).digest()
+    struct.pack_into("<I", out, 8, zlib.adler32(bytes(out[12:])))
+    return bytes(out)
+
+
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     zin = zipfile.ZipFile(src)
@@ -104,6 +128,8 @@ def main():
             data = zin.read(item.filename)
             if item.filename == CLASS:
                 data = patch_class(data)
+            elif item.filename == DEX:
+                data = patch_dex(data)
             zout.writestr(item, data)
     print(f"wrote {dst}")
 
