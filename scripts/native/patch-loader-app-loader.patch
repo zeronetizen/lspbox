@@ -1,0 +1,58 @@
+Native change for the x86_64 body library.
+
+When the x86_64 build of liblspatch is loaded with the system
+class loader (so it runs as host code on an x86_64 host such as
+redroid), a plain FindClass for the metaloader entry class fails:
+that class belongs to the app class loader. Look it up through
+the app class loader instead, using the same ActivityThread chain
+LoadDex already uses for the framework dex. On arm devices the
+library loads with the app loader and this lookup resolves the
+same class as before.
+
+Apply to patch-loader/src/main/jni/src/patch_loader.cpp in the
+LSPatch source tree, then build with scripts/build-native-x86_64.sh.
+
+--- a/patch-loader/src/main/jni/src/patch_loader.cpp
++++ b/patch-loader/src/main/jni/src/patch_loader.cpp
+@@ -34,7 +34,7 @@
+ 
+ namespace lspd {
+ 
+-    void PatchLoader::LoadDex(JNIEnv* env, Context::PreloadedDex&& dex) {
++    static auto AppClassLoader(JNIEnv* env) {
+         auto class_activity_thread = JNI_FindClass(env, "android/app/ActivityThread");
+         auto class_activity_thread_app_bind_data = JNI_FindClass(env, "android/app/ActivityThread$AppBindData");
+         auto class_loaded_apk = JNI_FindClass(env, "android/app/LoadedApk");
+@@ -49,7 +49,11 @@
+         auto activity_thread = JNI_CallStaticObjectMethod(env, class_activity_thread, mid_current_activity_thread);
+         auto m_bound_application = JNI_GetObjectField(env, activity_thread, fid_m_bound_application);
+         auto info = JNI_GetObjectField(env, m_bound_application, fid_info);
+-        auto stub_classloader = JNI_CallObjectMethod(env, info, mid_get_classloader);
++        return JNI_CallObjectMethod(env, info, mid_get_classloader);
++    }
++
++    void PatchLoader::LoadDex(JNIEnv* env, Context::PreloadedDex&& dex) {
++        auto stub_classloader = AppClassLoader(env);
+ 
+         if (!stub_classloader) [[unlikely]] {
+             LOGE("getStubClassLoader failed!!!");
+@@ -108,7 +112,18 @@
+                 },
+         };
+ 
+-        auto stub = JNI_FindClass(env, "org/lsposed/lspatch/metaloader/LSPAppComponentFactoryStub");
++        auto app_classloader = AppClassLoader(env);
++        if (!app_classloader) {
++            LOGE("stage loader lookup failed");
++            return;
++        }
++        auto stub = FindClassFromLoader(
++                env, app_classloader.get(),
++                "org.lsposed.lspatch.metaloader.LSPAppComponentFactoryStub");
++        if (!stub) {
++            LOGE("stage class lookup failed");
++            return;
++        }
+         auto dex_field = JNI_GetStaticFieldID(env, stub, "dex", "[B");
+ 
+         ScopedLocalRef<jbyteArray> array = JNI_GetStaticObjectField(env, stub, dex_field);

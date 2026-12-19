@@ -27,19 +27,27 @@ javac --release 17 -encoding UTF-8 -cp "$PLAT" -d build/fw-classes $(find framew
 
 python3 scripts/patch-manifest.py "$BASE_APK" build/gbox-patched.apk \
   com.gbox.android.utils.installer.ApkInstallerActivity
-# GBox ships arm-only native libs, so the body package is arm-only:
-# only the arm builds of liblspatch.so, and no x86 entries in the
-# metaloader's instruction-set map. The stock patcher adds one
-# library per entry in its ARCHES set and fails when a library is
-# missing from its jar, so make-arm-patcher.py drops the x86
-# libraries, shrinks ARCHES to the two arm entries, and removes the
-# x86 / x86_64 entries from the metaloader map. Verified 2026-12-19:
-# the resulting package has the normal layout, installs over the
-# previous body, and on an x86_64 host the metaloader lookup returns
-# nothing and stops there (expected; arm devices use arm64-v8a).
-python3 scripts/make-arm-patcher.py "$LSPATCH_JAR" build/lspatch-arm.jar
+# The body package carries the stock arm / arm64 builds of
+# liblspatch.so plus our x86_64 build, so it also runs on an
+# x86_64 host such as redroid. Compile our metaloader first: it
+# loads the arm libraries with the app class loader as before, and
+# the x86_64 library with the system class loader so it runs as
+# host code. The stubapi Runtime declaration is compile-time only
+# and is not packaged. make-host-patcher.py drops the x86 (32-bit)
+# library, shrinks the patcher ARCHES set to the three carried
+# entries, and swaps in our metaloader dex and x86_64 library.
+# Verified 2026-12-19 on redroid (Android 14, x86_64): main
+# process stays up, framework loads, main interface displays.
+mkdir -p build/meta-classes build/meta-dex
+javac -source 8 -target 8 -bootclasspath "$PLAT" -d build/meta-classes \
+  metaloader/stubapi/java/lang/Runtime.java \
+  metaloader/org/lsposed/lspatch/metaloader/LSPAppComponentFactoryStub.java
+"$BT/d8" --lib "$PLAT" --output build/meta-dex \
+  build/meta-classes/org/lsposed/lspatch/metaloader/LSPAppComponentFactoryStub.class
+python3 scripts/make-host-patcher.py "$LSPATCH_JAR" build/lspatch-host.jar \
+  build/meta-dex/classes.dex prebuilt/liblspatch-x86_64.so
 rm -f build/body/*-lspatched.apk
-java -jar build/lspatch-arm.jar -f -m build/lspbox-framework.apk \
+java -jar build/lspatch-host.jar -f -m build/lspbox-framework.apk \
   -k "$KEYSTORE" "$KS_PASS" "$ALIAS" "$KEY_PASS" \
   -o build/body build/gbox-patched.apk
 mv build/body/*-lspatched.apk build/lspbox-gbox.apk
