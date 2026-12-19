@@ -51,7 +51,7 @@ public class Loader implements IXposedHookLoadPackage {
     private static final File BODY_VERSION_FILE =
             new File(BASE_DIR, "body-version.txt");
     // Keep in sync with versions.json "body".
-    static final String BODY_VERSION = "0.17.2";
+    static final String BODY_VERSION = "0.17.3";
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -110,7 +110,10 @@ public class Loader implements IXposedHookLoadPackage {
             try (FileWriter w = new FileWriter(BODY_VERSION_FILE)) {
                 w.write(BODY_VERSION);
             }
-        } catch (Throwable ignored) {
+            log("I", "body version reported " + BODY_VERSION
+                    + " to " + BODY_VERSION_FILE);
+        } catch (Throwable t) {
+            log("W", "body version report failed: " + t);
         }
     }
 
